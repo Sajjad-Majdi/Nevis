@@ -404,7 +404,20 @@ class NevisService : AccessibilityService() {
         drop.mode = m
         if (m == DropView.Mode.DONE) { buzz(HapticFeedbackConstants.CLOCK_TICK); main.postDelayed(rest, 900) }
         main.postDelayed(sleep, IDLE)
+        main.removeCallbacks(news)
+        main.postDelayed(news, 3000)
         changed()
+    }
+
+    /** Most people never open the page again: one line beside the button, once for each newer version. */
+    private val news = Runnable {
+        if (up && turn == null) News.open(this).look(false) {
+            val v = News.version.ifEmpty { "?" }
+            if (up && turn == null && News.wanted && Prefs.told != v && drop.visibility == View.VISIBLE) {
+                Prefs.told = v
+                note.show("نسخه تازه «نویس» آمده است، برنامه را باز کنید")
+            }
+        }
     }
 
     /** Music stops while the microphone listens. */

@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- The internet is used once, for the speech model. Speech and text stay on the phone. -->
+    <!-- The internet is used once for the speech model, and once a day at most to ask for a newer version. Speech and text stay on the phone. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 

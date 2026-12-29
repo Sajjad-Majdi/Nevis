@@ -102,7 +102,7 @@ object Models {
             while (part.length() < s.wire) {
                 val from = part.length()
                 try {
-                    val con = open(if (BuildConfig.DEBUG && near != null) near + s.at.substringAfterLast('/') else if (relay) Relay.base + "/" + s.at else "https://" + s.at, from)
+                    val con = open(if ((BuildConfig.DEBUG || BuildConfig.PROBE) && near != null) near + s.at.substringAfterLast('/') else if (relay) Relay.base + "/" + s.at else "https://" + s.at, from)
                     try {
                         val code = con.responseCode
                         if (code !in 200..299) throw IOException("HTTP $code")

@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private var page: ViewGroup? = null
     private var home: Boolean? = null
     private var steps: Steps? = null
+    private var fresh: Fresh? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -113,6 +114,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         Models.onChange = null
+        fresh?.quit()
         main.removeCallbacksAndMessages(null)
         if (isFinishing) Ink.clear()
     }
@@ -379,6 +381,10 @@ class MainActivity : Activity() {
     // --- the page after that ------------------------------------------------------------------------------------
 
     private fun home(list: LinearLayout) = list.run {
+        val f = Fresh(this@MainActivity, ::smooth) { (page as? ScrollView)?.smoothScrollTo(0, 0) }
+        fresh = f
+        put(f.card, FILL, bottom = 12f)
+        main.postDelayed({ f.start() }, 900)
         put(paper(), FILL, 168, bottom = 12f)
         put(card {
             pad(14f, 8f)
@@ -392,6 +398,8 @@ class MainActivity : Activity() {
             pad(14f, 4f)
             switch("نقطه و ویرگول", Prefs.marks) { Prefs.marks = it }
             switch("لرزش هنگام شروع و پایان", Prefs.buzz) { Prefs.buzz = it }
+            switch("خبر نسخه تازه", News.open(context).auto) { News.auto = it }
+            f.check(this)
         }, FILL, bottom = 16f)
     }
 

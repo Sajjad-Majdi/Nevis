@@ -134,11 +134,14 @@ open class Say(c: Context, s: String, size: Float = 15f, weight: Int = 400, tone
         if (tone != null) Ink.skin(this) { setTextColor(Ink.now[tone]) }
     }
 
+    private var next: String? = null
     /** New words push the old ones away with a short fade. */
     fun change(s: String) {
-        if (text.toString() == s) return
-        if (!isLaidOut) { text = s; return }
-        animate().alpha(0f).setDuration(90).withEndAction { text = s; animate().alpha(1f).setDuration(160).start() }.start()
+        // Asked again and again while a number runs: a fade that is on its way goes on.
+        if (s == (next ?: text.toString())) return
+        if (!isLaidOut) { next = null; text = s; return }
+        next = s
+        animate().alpha(0f).setDuration(90).withEndAction { text = s; next = null; animate().alpha(1f).setDuration(160).start() }.start()
     }
 }
 

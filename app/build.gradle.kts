@@ -15,14 +15,20 @@ android {
         applicationId = "com.sm.nevis"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.0"
+        // -Pcode and -Pver make a newer copy, to try the updater on.
+        versionCode = (findProperty("code") as String?)?.toInt() ?: 3
+        versionName = findProperty("ver") as String? ?: "1.0.0"
+        buildConfigField("boolean", "PROBE", project.hasProperty("probe").toString())
         ndk { abiFilters += "arm64-v8a" }
         // The model comes through a relay; its address and this app's token stay out of git (secrets/api.properties).
         val secrets = Properties().apply { rootProject.file("secrets/api.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
         buildConfigField("String", "RELAY_URL", "\"" + secrets.getProperty("RELAY_URL", "") + "\"")
         buildConfigField("String", "RELAY_SECRET", "\"" + secrets.getProperty("RELAY_SECRET", "") + "\"")
     }
+
+    // site: brings its own updates (Sajjad Store). store: for Myket, only tells of them and opens the page there.
+    flavorDimensions += "shop"
+    productFlavors { create("site") { dimension = "shop" }; create("store") { dimension = "shop" } }
 
     androidResources { localeFilters += listOf("fa") }
 
@@ -56,6 +62,8 @@ android {
             ndk { abiFilters += "x86_64" }
         }
     }
+    // -Pprobe puts the test switches of the debug build into the small build. Never for a delivery.
+    if (project.hasProperty("probe")) sourceSets.getByName("release") { kotlin.srcDir("src/debug/java"); manifest.srcFile("src/debug/AndroidManifest.xml") }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -40,6 +40,11 @@ object Prefs {
         get() = p.getInt("way", 0)
         set(v) = p.edit().putInt("way", v).apply()
 
+    /** The version that the button has already told of. */
+    var told: String
+        get() = p.getString("told", "") ?: ""
+        set(v) = p.edit().putString("told", v).apply()
+
     /** The button's place: the edge, and its centre as a part of the screen's height. */
     val right: Boolean get() = p.getBoolean("right", true)
     val height: Float get() = p.getFloat("height", 0.42f)
