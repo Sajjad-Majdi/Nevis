@@ -28,6 +28,8 @@ class Ear(private val ctx: Context) {
 
     /** One listening turn; [stop] ends it with its text, [drop] without. */
     class Turn {
+        private val born = SystemClock.elapsedRealtime()
+        internal val age get() = SystemClock.elapsedRealtime() - born
         @Volatile internal var stop = false
         @Volatile internal var drop = false
         fun stop() { stop = true }
@@ -81,6 +83,7 @@ class Ear(private val ctx: Context) {
                 val got = mic.read(pcm)
                 if (got < 0) { if (n == 0) { to.end(null); return }; break }
                 if (got == 0) continue
+                if (n == 0) Log.i("Nevis", "first sound ${turn.age} ms after the tap")
                 if (waiting + got > wait.size) wait = wait.copyOf(wait.size * 2)
                 var sum = 0.0
                 for (i in 0 until got) {

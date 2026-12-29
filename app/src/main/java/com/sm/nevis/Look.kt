@@ -1,190 +1,384 @@
 package com.sm.nevis
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import android.animation.ArgbEvaluator
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.StateListAnimator
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.abs
+import kotlin.math.max
 
-/** Ink on blue paper: every surface is a step of one lapis tone; the warm colour means "listening" or "still to do". */
-class Ink(val page: Color, val card: Color, val well: Color, val line: Color, val text: Color, val soft: Color,
-          val accent: Color, val onAccent: Color, val warm: Color)
+/**
+ * The look of the page: ink on blue paper. Every surface is a step of one lapis tone; the warm colour means "still to
+ * do". A change of the theme moves [now] from one set to the other, and everything that has a [skin] follows it.
+ */
+object Ink {
+    const val PAGE = 0; const val CARD = 1; const val WELL = 2; const val LINE = 3; const val TEXT = 4
+    const val SOFT = 5; const val ACCENT = 6; const val ON = 7; const val WARM = 8
+    val LIGHT = intArrayOf(0xFFDDE4F3.toInt(), 0xFFEBF0FA.toInt(), 0xFFD0D9EE.toInt(), 0xFFBCC8E4.toInt(), 0xFF18224A.toInt(),
+        0xFF56628C.toInt(), 0xFF2F4FC6.toInt(), 0xFFF6F8FF.toInt(), 0xFFB84A26.toInt())
+    val DARK = intArrayOf(0xFF111833.toInt(), 0xFF1B2547.toInt(), 0xFF0D1329.toInt(), 0xFF33406D.toInt(), 0xFFE6EBFB.toInt(),
+        0xFFA0ACD3.toInt(), 0xFF5C7DF2.toInt(), 0xFFFBFCFF.toInt(), 0xFFFFB05C.toInt())
+    val now = LIGHT.copyOf()
+    private val skins = ArrayList<Pair<View, () -> Unit>>()
+    private var run: ValueAnimator? = null
 
-val LightInk = Ink(Color(0xFFDDE4F3), Color(0xFFEBF0FA), Color(0xFFD0D9EE), Color(0xFFBCC8E4), Color(0xFF18224A), Color(0xFF56628C),
-    Color(0xFF2F4FC6), Color(0xFFF6F8FF), Color(0xFFC9552F))
-val DarkInk = Ink(Color(0xFF111833), Color(0xFF1B2547), Color(0xFF0D1329), Color(0xFF33406D), Color(0xFFE6EBFB), Color(0xFFA0ACD3),
-    Color(0xFF5C7DF2), Color(0xFFFBFCFF), Color(0xFFFFB05C))
+    /** Paints [v] now and on every step of a change. */
+    fun skin(v: View, paint: () -> Unit) { skins += v to paint; paint() }
+    /** Views that left the page need no paint. */
+    fun forget(root: View) { skins.removeAll { (v, _) -> generateSequence(v) { it.parent as? View }.any { it === root } } }
+    fun clear() { run?.cancel(); skins.clear() }
 
-val LocalInk = staticCompositionLocalOf { LightInk }
-
-@Composable
-fun moving(to: Ink): Ink {
-    @Composable fun c(x: Color) = animateColorAsState(x, tween(320), label = "ink").value
-    return Ink(c(to.page), c(to.card), c(to.well), c(to.line), c(to.text), c(to.soft), c(to.accent), c(to.onAccent), c(to.warm))
-}
-
-private fun cut(w: Int) = Font(R.font.vazirmatn, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
-val Vazir = FontFamily(cut(400), cut(500), cut(700))
-
-@Composable
-fun Say(s: String, modifier: Modifier = Modifier, size: TextUnit = 15.sp, color: Color = LocalInk.current.text, weight: Int = 400,
-        align: TextAlign = TextAlign.Right, lines: Int = Int.MAX_VALUE) {
-    BasicText(s, modifier, TextStyle(color = color, fontSize = size, fontFamily = Vazir, fontWeight = FontWeight(weight), textAlign = align,
-        textDirection = TextDirection.Rtl, lineHeight = size * 1.6f), maxLines = lines)
-}
-
-/** Pressed things give way a little. */
-@Composable
-fun Modifier.press(label: String? = null, role: Role = Role.Button, enabled: Boolean = true, onClick: () -> Unit): Modifier {
-    val source = remember { MutableInteractionSource() }
-    val down by source.collectIsPressedAsState()
-    val s by animateFloatAsState(if (down) 0.95f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "press")
-    return scale(s).clickable(source, null, enabled, label, role, onClick)
-}
-
-@Composable
-fun Key(s: String, modifier: Modifier = Modifier, strong: Boolean = true, onClick: () -> Unit) {
-    val ink = LocalInk.current
-    val back by animateColorAsState(if (strong) ink.accent else ink.line, label = "key")
-    val fore by animateColorAsState(if (strong) ink.onAccent else ink.text, label = "key text")
-    Box(modifier.press(onClick = onClick).clip(RoundedCornerShape(14.dp)).background(back).padding(horizontal = 18.dp, vertical = 7.dp), Alignment.Center) {
-        Say(s, size = 14.sp, color = fore, weight = 500, align = TextAlign.Center, lines = 1)
+    fun go(dark: Boolean, soft: Boolean) {
+        val to = if (dark) DARK else LIGHT
+        run?.cancel()
+        if (!soft || to.contentEquals(now)) { to.copyInto(now); skins.forEach { it.second() }; return }
+        val from = now.copyOf()
+        run = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 320
+            addUpdateListener { a -> for (i in now.indices) now[i] = mix(from[i], to[i], a.animatedFraction); skins.forEach { it.second() } }
+            start()
+        }
     }
+
+    private val blend = ArgbEvaluator()
+    fun mix(a: Int, b: Int, f: Float) = blend.evaluate(f.coerceIn(0f, 1f), a, b) as Int
 }
 
-/** A choice of a few words with a drop that glides under the chosen one. */
-@Composable
-fun Choice(words: List<String>, chosen: Int, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
-    val ink = LocalInk.current
-    BoxWithConstraints(modifier.height(36.dp).clip(RoundedCornerShape(13.dp)).background(ink.well).padding(3.dp)) {
-        val w = maxWidth / words.size
-        val x by animateDpAsState(w * chosen, spring(0.78f, 420f), label = "choice")
-        Box(Modifier.offset(x = x).width(w).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(ink.accent))
-        Row {
-            words.forEachIndexed { i, s ->
-                val c by animateColorAsState(if (i == chosen) ink.onAccent else ink.soft, label = "word")
-                Box(Modifier.width(w).fillMaxHeight().semantics { selected = i == chosen }.press(role = Role.RadioButton) { onPick(i) }, Alignment.Center) {
-                    Say(s, size = 13.sp, color = c, weight = 500, align = TextAlign.Center, lines = 1)
-                }
-            }
+val Context.dp get() = resources.displayMetrics.density
+fun View.px(x: Float) = (x * context.dp + 0.5f).toInt()
+
+/** A number that glides to its goal and redraws its view. */
+class Glide(private val v: View, var at: Float = 0f, private val ms: Long = 300, private val bounce: Float = 0f) {
+    private var run: ValueAnimator? = null
+    var goal = at
+        private set
+    fun to(x: Float, soft: Boolean = true) {
+        if (x == goal) return
+        goal = x
+        run?.cancel()
+        if (!soft || !v.isAttachedToWindow) { at = x; v.invalidate(); return }
+        run = ValueAnimator.ofFloat(at, x).apply {
+            duration = ms
+            interpolator = if (bounce > 0) OvershootInterpolator(bounce) else DecelerateInterpolator(1.6f)
+            addUpdateListener { at = it.animatedValue as Float; v.invalidate() }
+            start()
         }
     }
 }
 
-@Composable
-fun Toggle(on: Boolean) {
-    val ink = LocalInk.current
-    val f by animateFloatAsState(if (on) 1f else 0f, spring(0.7f, 500f), label = "toggle")
-    val back by animateColorAsState(if (on) ink.accent else ink.well, label = "toggle back")
-    val knob by animateColorAsState(if (on) ink.onAccent else ink.soft, label = "knob")
-    Canvas(Modifier.size(46.dp, 27.dp)) {
-        drawRoundRect(back, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
-        val r = size.height * (0.3f + 0.07f * f)
-        // The knob stretches while it moves, like a drop.
-        val pull = size.height * 0.34f * (1f - kotlin.math.abs(2 * f.coerceIn(0f, 1f) - 1f))
-        val x = size.height / 2 + (size.width - size.height) * f
-        drawRoundRect(knob, Offset(x - r - pull / 2, size.height / 2 - r), Size(2 * r + pull, 2 * r), androidx.compose.ui.geometry.CornerRadius(r))
+/** Pressed things give way a little and spring back. */
+fun <T : View> T.press(click: () -> Unit): T {
+    fun scale(s: Float, ms: Long) = ObjectAnimator.ofPropertyValuesHolder(this,
+        PropertyValuesHolder.ofFloat(View.SCALE_X, s), PropertyValuesHolder.ofFloat(View.SCALE_Y, s)).setDuration(ms)
+    stateListAnimator = StateListAnimator().apply {
+        addState(intArrayOf(android.R.attr.state_pressed), scale(0.94f, 80))
+        addState(intArrayOf(), scale(1f, 260).apply { interpolator = OvershootInterpolator(2.4f) })
+    }
+    isFocusable = true
+    setOnClickListener { click() }
+    return this
+}
+
+/** Tells a screen reader what a drawn control is. */
+fun View.role(kind: String, checked: (() -> Boolean)? = null) {
+    accessibilityDelegate = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, i: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(host, i)
+            i.className = "android.widget.$kind"
+            if (checked != null) { i.isCheckable = true; @Suppress("DEPRECATION") i.setChecked(checked()) }
+        }
     }
 }
 
-@Composable
-fun Card(modifier: Modifier = Modifier, line: Color = LocalInk.current.line, content: @Composable () -> Unit) {
-    val ink = LocalInk.current
-    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(ink.card).border(1.dp, line, RoundedCornerShape(20.dp))) { content() }
+/** Appears or leaves with a fade and a small change of size; it keeps its place until it is gone. */
+fun View.appear(on: Boolean, gone: Int = View.INVISIBLE) {
+    if (on == (tag != false && visibility == View.VISIBLE)) return
+    tag = on
+    animate().cancel()
+    if (on) {
+        if (visibility != View.VISIBLE) { alpha = 0f; scaleX = 0.7f; scaleY = 0.7f; visibility = View.VISIBLE }
+        animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(OvershootInterpolator(1.4f)).withEndAction(null).start()
+    } else animate().alpha(0f).scaleX(0.7f).scaleY(0.7f).setDuration(160).withEndAction { visibility = gone }.start()
+}
+
+@SuppressLint("ViewConstructor")
+open class Say(c: Context, s: String, size: Float = 15f, weight: Int = 400, tone: Int? = Ink.TEXT, side: Int = Gravity.RIGHT) : TextView(c) {
+    init {
+        text = s
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+        typeface = Typeface.create(Typeface.DEFAULT, weight, false)
+        textDirection = TEXT_DIRECTION_RTL
+        gravity = side or Gravity.CENTER_VERTICAL
+        setLineSpacing(0f, 1.08f)
+        if (tone != null) Ink.skin(this) { setTextColor(Ink.now[tone]) }
+    }
+
+    /** New words push the old ones away with a short fade. */
+    fun change(s: String) {
+        if (text.toString() == s) return
+        if (!isLaidOut) { text = s; return }
+        animate().alpha(0f).setDuration(90).withEndAction { text = s; animate().alpha(1f).setDuration(160).start() }.start()
+    }
+}
+
+fun round(v: View, radius: Float, fill: Int, line: Int? = null) {
+    val d = GradientDrawable().apply { cornerRadius = radius * v.context.dp }
+    v.background = d
+    Ink.skin(v) { d.setColor(Ink.now[fill]); if (line != null) d.setStroke(v.px(1f), Ink.now[line]) }
+}
+
+@SuppressLint("ViewConstructor")
+class Key(c: Context, s: String, strong: Boolean = true, click: () -> Unit) : Say(c, s, 14f, 500, null, Gravity.CENTER_HORIZONTAL) {
+    private val back = GradientDrawable().apply { cornerRadius = 14 * c.dp }
+    private val on = Glide(this, if (strong) 1f else 0f)
+    var strong
+        get() = on.goal == 1f
+        set(x) = on.to(if (x) 1f else 0f)
+
+    init {
+        background = back
+        setPadding(px(18f), px(9f), px(18f), px(9f))
+        maxLines = 1
+        role("Button")
+        Ink.skin(this) { invalidate() }
+        press(click)
+    }
+
+    override fun onDraw(c: Canvas) {
+        back.setColor(Ink.mix(Ink.now[Ink.LINE], Ink.now[Ink.ACCENT], on.at))
+        val t = Ink.mix(Ink.now[Ink.TEXT], Ink.now[Ink.ON], on.at)
+        if (t != currentTextColor) setTextColor(t)
+        super.onDraw(c)
+    }
+}
+
+/** A choice of a few words with a drop that glides under the chosen one and stretches on its way. */
+@SuppressLint("ViewConstructor")
+class Choice(c: Context, words: List<String>, private var chosen: Int, pick: (Int) -> Unit) : LinearLayout(c) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val at = Glide(this, chosen.toFloat(), 340, 1.1f)
+
+    init {
+        setWillNotDraw(false)
+        val e = px(3f)
+        setPadding(e, e, e, e)
+        words.forEachIndexed { i, s ->
+            addView(Say(c, s, 13f, 500, null, Gravity.CENTER_HORIZONTAL).apply {
+                maxLines = 1
+                setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, TypedValue.COMPLEX_UNIT_SP)
+                role("RadioButton") { chosen == i }
+                press { chosen = i; at.to(i.toFloat()); pick(i) }
+            }, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        }
+        Ink.skin(this) { invalidate() }
+    }
+
+    override fun onDraw(c: Canvas) {
+        val d = context.dp
+        val h = height.toFloat()
+        paint.color = Ink.now[Ink.WELL]
+        c.drawRoundRect(0f, 0f, width.toFloat(), h, 13 * d, 13 * d, paint)
+        val w = (width - 6 * d) / childCount
+        val pull = minOf(abs(at.goal - at.at), 1f) * 0.12f * w
+        val x = 3 * d + w * at.at
+        paint.color = Ink.now[Ink.ACCENT]
+        c.drawRoundRect(max(3 * d, x - pull), 3 * d + pull * 0.12f, minOf(width - 3 * d, x + w + pull), h - 3 * d - pull * 0.12f, 10 * d, 10 * d, paint)
+        for (i in 0 until childCount) (getChildAt(i) as TextView).run {
+            val t = Ink.mix(Ink.now[Ink.SOFT], Ink.now[Ink.ON], 1f - abs(at.at - i))
+            if (t != currentTextColor) setTextColor(t)
+        }
+    }
+}
+
+/** A switch whose knob is a drop: it stretches while it moves. */
+@SuppressLint("ViewConstructor")
+class Toggle(c: Context, on: Boolean) : View(c) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val f = Glide(this, if (on) 1f else 0f, 320, 1.2f)
+    var on
+        get() = f.goal == 1f
+        set(x) = f.to(if (x) 1f else 0f)
+
+    init { Ink.skin(this) { invalidate() } }
+
+    override fun onDraw(c: Canvas) {
+        val h = height.toFloat()
+        val w = width.toFloat()
+        val t = f.at.coerceIn(0f, 1f)
+        paint.color = Ink.mix(Ink.now[Ink.WELL], Ink.now[Ink.ACCENT], t)
+        c.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, paint)
+        val r = h * (0.3f + 0.07f * t)
+        val pull = h * 0.17f * (1f - abs(2 * t - 1f))
+        val x = h / 2 + (w - h) * f.at.coerceIn(-0.05f, 1.05f)
+        paint.color = Ink.mix(Ink.now[Ink.SOFT], Ink.now[Ink.ON], t)
+        c.drawRoundRect(x - r - pull, h / 2 - r, x + r + pull, h / 2 + r, r, r, paint)
+    }
 }
 
 /** The mark of a step: its number while it waits, a check drawn by the pen when it is done. */
-@Composable
-fun Mark(n: String, done: Boolean) {
-    val ink = LocalInk.current
-    val f = remember { Animatable(if (done) 1f else 0f) }
-    LaunchedEffect(done) { f.animateTo(if (done) 1f else 0f, tween(420)) }
-    val back by animateColorAsState(if (done) ink.accent else ink.well, tween(320), label = "mark")
-    Box(Modifier.size(30.dp).clip(CircleShape).background(back).semantics { stateDescription = if (done) "انجام شد" else "مانده" }, Alignment.Center) {
-        Say(n, size = 14.sp, weight = 700, color = ink.warm.copy(alpha = 1f - f.value), align = TextAlign.Center)
-        Canvas(Modifier.size(16.dp)) {
-            if (f.value > 0.01f) {
-                val p = Path().apply { moveTo(size.width * 0.12f, size.height * 0.52f); lineTo(size.width * 0.4f, size.height * 0.8f); lineTo(size.width * 0.9f, size.height * 0.22f) }
-                val m = androidx.compose.ui.graphics.PathMeasure().apply { setPath(p, false) }
-                val part = Path().also { m.getSegment(0f, m.length * f.value, it, true) }
-                drawPath(part, ink.onAccent, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
+@SuppressLint("ViewConstructor")
+class Mark(c: Context, private val n: String, done: Boolean) : View(c) {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val word = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+    private val f = Glide(this, if (done) 1f else 0f, 460)
+    private val path = Path()
+    private val part = Path()
+    private val measure = PathMeasure()
+    var done
+        get() = f.goal == 1f
+        set(x) { f.to(if (x) 1f else 0f); contentDescription = if (x) "انجام شد" else "مانده" }
+
+    init { contentDescription = if (done) "انجام شد" else "مانده"; Ink.skin(this) { invalidate() } }
+
+    override fun onDraw(c: Canvas) {
+        val s = width.toFloat()
+        val pop = 1f + 0.12f * (1f - abs(2 * f.at - 1f))
+        c.scale(pop, pop, s / 2, s / 2)
+        fill.color = Ink.mix(Ink.now[Ink.WELL], Ink.now[Ink.ACCENT], f.at)
+        c.drawCircle(s / 2, s / 2, s * 0.45f, fill)
+        word.color = Ink.now[Ink.WARM]
+        word.alpha = (255 * (1f - f.at)).toInt()
+        word.textSize = s * 0.46f
+        c.drawText(n, s / 2, s / 2 - (word.ascent() + word.descent()) / 2, word)
+        if (f.at < 0.02f) return
+        path.rewind()
+        path.moveTo(s * 0.3f, s * 0.52f); path.lineTo(s * 0.45f, s * 0.66f); path.lineTo(s * 0.71f, s * 0.36f)
+        measure.setPath(path, false)
+        part.rewind()
+        measure.getSegment(0f, measure.length * f.at, part, true)
+        pen.color = Ink.now[Ink.ON]
+        pen.strokeWidth = s * 0.085f
+        c.drawPath(part, pen)
+    }
+}
+
+/** The download as ink that runs along a groove; a light passes over it while bytes come. */
+class Flow(c: Context) : View(c) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val part = Glide(this, 0f, 400)
+    private val lit = Glide(this, 0f, 260)
+
+    init { Ink.skin(this) { invalidate() } }
+
+    fun show(f: Float, runs: Boolean) { part.to(f); lit.to(if (runs) 1f else 0f) }
+
+    override fun onDraw(c: Canvas) {
+        val h = height.toFloat()
+        val y = h / 2
+        val w = width - h
+        paint.strokeWidth = h
+        paint.color = Ink.now[Ink.WELL]
+        c.drawLine(y, y, y + w, y, paint)
+        if (part.at <= 0f) return
+        val end = y + w * part.at
+        paint.color = Ink.mix(Ink.now[Ink.SOFT], Ink.now[Ink.ACCENT], lit.at)
+        c.drawLine(y, y, end, y, paint)
+        if (lit.at > 0f && isShown) {
+            val t = (System.nanoTime() / 1_000_000 % 1500) / 1500f
+            val x = y + (end - y) * t
+            paint.color = Ink.now[Ink.ON]
+            paint.alpha = (110 * lit.at * (1f - abs(2 * t - 1f))).toInt()
+            c.drawLine(x, y, minOf(x + h * 3, end), y, paint)
+            postInvalidateOnAnimation()
         }
     }
 }
 
-/** The app's mark: the drop that hangs on an edge. */
-@Composable
-fun Logo(modifier: Modifier = Modifier) {
-    val ink = LocalInk.current
-    Canvas(modifier.semantics { contentDescription = "نویس"; role = Role.Image }) {
-        val u = size.height
-        val p = Path().apply {
-            moveTo(0f, 0f)
-            cubicTo(0f, u * 0.2f, u * 0.1f, u * 0.16f, u * 0.3f, u * 0.16f)
-            cubicTo(u * 0.8f, u * 0.16f, u * 0.8f, u * 0.84f, u * 0.3f, u * 0.84f)
-            cubicTo(u * 0.1f, u * 0.84f, 0f, u * 0.8f, 0f, u)
-            close()
-        }
-        drawPath(p, Brush.verticalGradient(listOf(Color(0xFF5C7DF2), ink.accent)))
+/** The app's mark: the drop that hangs on the edge. Its waves rise once when the page opens. */
+class Logo(c: Context) : View(c) {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; color = -1 }
+    private val path = Path()
+    private val up = Glide(this, 0f, 900, 2.2f)
+
+    init {
+        contentDescription = "نویس"
+        Ink.skin(this) { shade(); invalidate() }
+        press { up.at = 0f; up.to(0f, false); up.to(1f) }
+        isFocusable = false
+    }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); postDelayed({ up.to(1f) }, 150) }
+    override fun onSizeChanged(w: Int, h: Int, a: Int, b: Int) { shade() }
+    private fun shade() { if (height > 0) fill.shader = LinearGradient(0f, 0f, 0f, height.toFloat(), 0xFF5C7DF2.toInt(), Ink.now[Ink.ACCENT], Shader.TileMode.CLAMP) }
+
+    override fun onDraw(c: Canvas) {
+        val u = height.toFloat()
+        path.rewind()
+        path.cubicTo(0f, u * 0.2f, u * 0.1f, u * 0.16f, u * 0.3f, u * 0.16f)
+        path.cubicTo(u * 0.8f, u * 0.16f, u * 0.8f, u * 0.84f, u * 0.3f, u * 0.84f)
+        path.cubicTo(u * 0.1f, u * 0.84f, 0f, u * 0.8f, 0f, u)
+        path.close()
+        c.drawPath(path, fill)
+        bar.strokeWidth = u * 0.055f
         for (i in 0..2) {
-            val h = u * floatArrayOf(0.09f, 0.17f, 0.11f)[i]
-            val x = u * (0.2f + i * 0.13f)
-            drawLine(Color.White, Offset(x, u / 2 - h), Offset(x, u / 2 + h), u * 0.055f, StrokeCap.Round)
+            val h = u * TALL[i] * (0.15f + 0.85f * up.at)
+            val x = u * (0.19f + i * 0.125f)
+            c.drawLine(x, u / 2 - h, x, u / 2 + h, bar)
         }
     }
+    private companion object { val TALL = floatArrayOf(0.09f, 0.17f, 0.11f) }
 }
+
+/** The cross of a clear key. */
+class Cross(c: Context) : View(c) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    init { Ink.skin(this) { invalidate() } }
+    override fun onDraw(c: Canvas) {
+        val s = width.toFloat()
+        p.color = Ink.now[Ink.WELL]
+        c.drawCircle(s / 2, s / 2, s / 2, p)
+        p.color = Ink.now[Ink.TEXT]
+        p.strokeWidth = s * 0.06f
+        c.drawLine(s * 0.35f, s * 0.35f, s * 0.65f, s * 0.65f, p)
+        c.drawLine(s * 0.65f, s * 0.35f, s * 0.35f, s * 0.65f, p)
+    }
+}
+
+/** Keeps the page readable on a wide screen: never wider than 560 dp, in the middle. */
+class Narrow(c: Context) : FrameLayout(c) {
+    override fun onMeasure(w: Int, h: Int) {
+        val side = max(0, (MeasureSpec.getSize(w) - px(560f)) / 2)
+        if (side != paddingLeft) setPadding(side, 0, side, 0)
+        super.onMeasure(w, h)
+    }
+}
+
+// --- short words for building a page --------------------------------------------------------------------------------
+
+const val FILL = ViewGroup.LayoutParams.MATCH_PARENT
+const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+fun Context.column(build: LinearLayout.() -> Unit) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; build() }
+fun Context.row(build: LinearLayout.() -> Unit) = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; build() }
+
+/** Adds [v]; sizes and margins in dp, [part] = its share of the space that is left. */
+fun <T : View> LinearLayout.put(v: T, w: Int = WRAP, h: Int = WRAP, part: Float = 0f, left: Float = 0f, top: Float = 0f, right: Float = 0f, bottom: Float = 0f): T {
+    fun s(x: Int) = if (x > 0) px(x.toFloat()) else x
+    addView(v, LinearLayout.LayoutParams(if (part > 0 && orientation == LinearLayout.HORIZONTAL) 0 else s(w), s(h), part).apply { setMargins(px(left), px(top), px(right), px(bottom)) })
+    return v
+}
+
+fun View.pad(x: Float, y: Float) = setPadding(px(x), px(y), px(x), px(y))

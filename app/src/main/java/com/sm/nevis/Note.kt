@@ -20,7 +20,6 @@ class Note(private val c: Context, private val wm: WindowManager) {
     private val dp = c.resources.displayMetrics.density
     private val main = Handler(Looper.getMainLooper())
     private val text = TextView(c).apply {
-        typeface = c.resources.getFont(R.font.vazirmatn)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         setTextColor(0xFFF1F4FF.toInt())
         textDirection = View.TEXT_DIRECTION_RTL

@@ -16,10 +16,11 @@ Speech never leaves the phone and is never saved. The internet is used once, to 
 ```
 bash native-ear/build.sh          # libnevisear.so, needs the Android NDK and the Rust Android targets
 ./gradlew :app:assembleRelease
+bash tools/pack.sh app/build/outputs/apk/release/app-release.apk Nevis.apk   # smaller, signed again
 ```
 
 `secrets/api.properties` can hold `RELAY_URL` and `RELAY_SECRET`, a second address for the model where Hugging Face is blocked. `android/key.properties` points to the signing key. Both stay out of git.
 
 ## Licence
 
-GPL-3.0, see `LICENSE`. TinyASR is GPL-3.0. The Vazirmatn font is under the SIL Open Font License 1.1.
+GPL-3.0, see `LICENSE`. TinyASR is GPL-3.0.

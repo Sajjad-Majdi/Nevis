@@ -23,6 +23,7 @@ const GET_FLOAT_ARRAY_REGION: usize = 205;
 #[cfg(target_os = "android")]
 #[link(name = "log")]
 unsafe extern "C" {
+    fn mallopt(option: i32, value: i32) -> i32;
     fn __android_log_write(priority: i32, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> i32;
 }
 
@@ -138,4 +139,9 @@ pub extern "system" fn Java_com_sm_nevis_NativeEar_drop(_env: Env, _this: Obj, s
 pub extern "system" fn Java_com_sm_nevis_NativeEar_free(_env: Env, _this: Obj, h: i64) {
     hook();
     engine::free(h);
+    // The allocator keeps freed pages for the next use; a button that only waits must be small.
+    #[cfg(target_os = "android")]
+    unsafe {
+        mallopt(-101, 0); // M_PURGE
+    }
 }

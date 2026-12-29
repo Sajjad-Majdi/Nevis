@@ -30,7 +30,10 @@ for abi in "${abis[@]}"; do
     export "CARGO_TARGET_${var}_LINKER=$(win "$bin/${target}29-clang$ext")"
     export "CARGO_TARGET_${var}_AR=$(win "$bin/$ar")"
     # 16 KB pages: required by new Android phones
-    export "CARGO_TARGET_${var}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
+    # The rest makes the library small: no unwind tables (a panic aborts), equal code once, packed relocations. The speech
+    # kernels stay at opt-level 3: "s" was 2.4 times slower, "2" 15 % slower. No build path stays in the file.
+    sep=$'\x1f'
+    export CARGO_ENCODED_RUSTFLAGS="-Clink-arg=-Wl,-z,max-page-size=16384${sep}-Cforce-unwind-tables=no${sep}-Clink-arg=-Wl,--icf=all,--gc-sections,--pack-dyn-relocs=android,--build-id=none${sep}--remap-path-prefix=$(cygpath -w "$here/.." 2>/dev/null || echo "$here/..")=."
     (cd "$here" && cargo build --release --offline --lib --target "$target")
     mkdir -p "$here/../app/src/main/jniLibs/$abi"
     cp "${CARGO_TARGET_DIR:-$here/target}/$target/release/libnevisear.so" "$here/../app/src/main/jniLibs/$abi/"

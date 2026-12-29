@@ -1,382 +1,393 @@
 package com.sm.nevis
 
 import android.Manifest
+import android.animation.ValueAnimator
+import android.app.Activity
 import android.app.AppOpsManager
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
-import android.graphics.drawable.ColorDrawable
+import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.transition.ChangeBounds
+import android.transition.Fade
+import android.transition.TransitionManager
+import android.transition.TransitionSet
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
-import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
 
-class MainActivity : ComponentActivity() {
+/** The app's one page: the steps of the first start, and after them a sheet to try the button on and the settings. */
+class MainActivity : Activity() {
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var root: LinearLayout
+    private lateinit var stage: FrameLayout
+    private var page: ViewGroup? = null
+    private var home: Boolean? = null
+    private var steps: Steps? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ink.clear()
+        Ink.go(dark(), false)
         Models.look(this)
-        setContent { Page() }
+        root = column {
+            Ink.skin(this) { setBackgroundColor(Ink.now[Ink.PAGE]) }
+            put(Narrow(context).apply {
+                addView(row {
+                    put(Logo(context), 34, 40)
+                    put(Say(context, "نویس", 21f, 700), left = 10f)
+                }, FrameLayout.LayoutParams(FILL, WRAP))
+            }, FILL, top = 10f, bottom = 4f)
+            stage = put(FrameLayout(context), FILL, 0, 1f)
+        }
+        setContentView(root)
+        edges()
+        bars()
+        show()
     }
 
-    fun bars(dark: Boolean) {
-        val clear = android.graphics.Color.TRANSPARENT
-        val s = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
-        enableEdgeToEdge(s, s)
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-    }
-}
+    // --- the window ---------------------------------------------------------------------------------------------
 
-/** What the phone allows now. Read again and again while the page is open, because it changes in other windows. */
-private data class Ready(val model: Boolean, val mic: Boolean, val service: Boolean) {
-    val all get() = model && mic && service
-}
-
-private fun ready(c: Context) = Ready(Models.present(c),
-    c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED, NevisService.live != null)
-
-/** Android 13+ keeps accessibility shut for an app that did not come from a store. */
-private fun shut(c: Context): Boolean = Build.VERSION.SDK_INT >= 33 && runCatching {
-    when (c.getSystemService(AppOpsManager::class.java).unsafeCheckOpRawNoThrow("android:access_restricted_settings", Process.myUid(), c.packageName)) {
-        AppOpsManager.MODE_ALLOWED -> false
-        AppOpsManager.MODE_DEFAULT -> c.packageManager.getInstallSourceInfo(c.packageName).packageSource in
-            listOf(PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE, PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
-        else -> true
+    private fun edges() {
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+        else @Suppress("DEPRECATION") { root.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION }
+        window.isNavigationBarContrastEnforced = false
+        root.setOnApplyWindowInsetsListener { v, i ->
+            if (Build.VERSION.SDK_INT >= 30) i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                .let { v.setPadding(it.left, it.top, it.right, it.bottom) }
+            else @Suppress("DEPRECATION") v.setPadding(i.systemWindowInsetLeft, i.systemWindowInsetTop, i.systemWindowInsetRight, i.systemWindowInsetBottom)
+            i
+        }
     }
-}.getOrDefault(true)
 
-@Composable
-private fun Page() {
-    val act = LocalContext.current as MainActivity
-    var theme by remember { mutableIntStateOf(Prefs.theme) }
-    val dark = when (theme) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
-    LaunchedEffect(dark) {
-        act.bars(dark)
-        act.window.setBackgroundDrawable(ColorDrawable((if (dark) DarkInk else LightInk).page.toArgb()))
+    private fun dark() = when (Prefs.theme) {
+        1 -> false
+        2 -> true
+        else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     }
-    var ready by remember { mutableStateOf(ready(act)) }
-    val life = LocalLifecycleOwner.current
-    LaunchedEffect(life) {
-        life.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { ready = ready(act); delay(400) } }
+
+    private fun bars() {
+        val light = !dark()
+        if (Build.VERSION.SDK_INT >= 30) {
+            val both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (light) both else 0, both)
+        } else @Suppress("DEPRECATION") {
+            val both = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            root.systemUiVisibility = if (light) root.systemUiVisibility or both else root.systemUiVisibility and both.inv()
+        }
     }
-    val ink = moving(if (dark) DarkInk else LightInk)
-    CompositionLocalProvider(LocalInk provides ink, LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Column(Modifier.fillMaxSize().background(ink.page).systemBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(top = 10.dp, end = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Logo(Modifier.size(34.dp, 40.dp))
-                Spacer(Modifier.width(10.dp))
-                Say("نویس", size = 21.sp, weight = 700)
+
+    private fun theme() { Ink.go(dark(), true); bars() }
+
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); theme() }
+
+    // --- what the phone allows now ------------------------------------------------------------------------------
+
+    /** Looked at again and again while the page is open, because it changes in other windows. */
+    private val watch = object : Runnable {
+        override fun run() { show(); main.postDelayed(this, 400) }
+    }
+    override fun onResume() { super.onResume(); main.post(watch) }
+    override fun onPause() { super.onPause(); main.removeCallbacks(watch) }
+    override fun onDestroy() {
+        super.onDestroy()
+        Models.onChange = null
+        main.removeCallbacksAndMessages(null)
+        if (isFinishing) Ink.clear()
+    }
+
+    private fun mic() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /** Android 13+ keeps accessibility shut for an app that did not come from a store. */
+    private fun shut(): Boolean = Build.VERSION.SDK_INT >= 33 && runCatching {
+        @Suppress("DEPRECATION")
+        when (getSystemService(AppOpsManager::class.java).unsafeCheckOpRawNoThrow("android:access_restricted_settings", Process.myUid(), packageName)) {
+            AppOpsManager.MODE_ALLOWED -> false
+            AppOpsManager.MODE_DEFAULT -> packageManager.getInstallSourceInfo(packageName).packageSource in
+                listOf(PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE, PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
+            else -> true
+        }
+    }.getOrDefault(true)
+
+    private var leaving = false
+
+    /** The steps while something is missing, else the page itself. */
+    private fun show() {
+        val model = Models.present(this)
+        val mic = mic()
+        val on = NevisService.live != null
+        val ready = model && mic && on
+        steps?.done(model, mic, on, !on && shut())
+        if (home == ready || leaving) return
+        if (home == false) {
+            // The last check is drawn before the page changes.
+            leaving = true
+            main.postDelayed({ leaving = false; swap(true) }, 750)
+        } else {
+            swap(ready)
+            steps?.done(model, mic, on, !on && shut())
+        }
+    }
+
+    private fun swap(toHome: Boolean) {
+        val first = home == null
+        home = toHome
+        val old = page
+        val list = column { pad(16f, 6f) }
+        steps = if (toHome) null else Steps(list)
+        if (toHome) { Models.onChange = null; root.keepScreenOn = false; home(list) }
+        val new = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(Narrow(context).apply { addView(list, FrameLayout.LayoutParams(FILL, WRAP)) }, FrameLayout.LayoutParams(FILL, WRAP))
+        }
+        page = new
+        stage.addView(new, FrameLayout.LayoutParams(FILL, FILL))
+        // The cards come up one after the other, like lines that are written.
+        for (i in 0 until list.childCount) list.getChildAt(i).run {
+            alpha = 0f
+            translationY = px(if (first) 14f else 26f).toFloat()
+            animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(340).setInterpolator(DecelerateInterpolator(1.8f)).start()
+        }
+        old?.animate()?.alpha(0f)?.setDuration(160)?.withEndAction { Ink.forget(old); stage.removeView(old) }?.start()
+    }
+
+    /** What is added, removed or resized next glides to its place. */
+    private fun smooth() {
+        val r = page ?: return
+        if (r.isLaidOut) TransitionManager.beginDelayedTransition(r, TransitionSet().addTransition(Fade()).addTransition(ChangeBounds()).setDuration(240)
+            .setInterpolator(DecelerateInterpolator(1.6f)))
+        main.removeCallbacks(settle)
+        main.postDelayed(settle, 320)
+    }
+
+    /** A glide that is cut off by the next one leaves views where it stopped: at the end everything is laid out afresh. */
+    private val settle = Runnable { page?.let { fresh(it); it.requestLayout() } }
+    private fun fresh(v: View) {
+        v.forceLayout()
+        if (v is ViewGroup) for (i in 0 until v.childCount) fresh(v.getChildAt(i))
+    }
+
+    private fun card(build: LinearLayout.() -> Unit) = column { pad(14f, 14f); round(this, 20f, Ink.CARD, Ink.LINE); build() }
+
+    // --- the first start ----------------------------------------------------------------------------------------
+
+    private inner class Step(n: String, title: String, about: String, act: String, click: () -> Unit) {
+        val mark = Mark(this@MainActivity, n, false)
+        val key = Key(this@MainActivity, act, true, click)
+        val more = column {}
+        val card = card {
+            put(row {
+                put(mark, 32, 32)
+                put(column {
+                    put(Say(context, title, 16f, 700), FILL)
+                    put(Say(context, about, 13f, tone = Ink.SOFT), FILL, top = 1f)
+                }, 0, part = 1f, left = 10f, right = 14f)
+                put(key)
+            }, FILL)
+            put(more, FILL)
+        }
+        var done = false
+            set(x) {
+                if (field == x) return
+                field = x
+                mark.done = x
+                smooth()
+                key.visibility = if (x) View.GONE else View.VISIBLE
+                more.visibility = if (x) View.GONE else View.VISIBLE
             }
-            AnimatedContent(ready.all, Modifier.widthIn(max = 560.dp).fillMaxSize(), transitionSpec = {
-                (fadeIn(tween(320, 80)) + slideInVertically(tween(380)) { it / 10 }) togetherWith fadeOut(tween(160)) using SizeTransform(clip = false)
-            }, contentAlignment = Alignment.TopCenter, label = "page") { all ->
-                if (all) Home(theme, { theme = it; Prefs.theme = it }) else Setup(ready)
+    }
+
+    private inner class Steps(list: LinearLayout) {
+        private val model = Step("۱", "مدل فارسی", "${mega(Models.total)} مگابایت، فقط یک بار", "دریافت") {
+            if (Models.state.running) Models.pause() else Models.start(this@MainActivity)
+        }
+        private val flow = Flow(this@MainActivity)
+        private val size = Say(this@MainActivity, "", 13f, tone = Ink.SOFT, side = Gravity.LEFT)
+        private val speed = Say(this@MainActivity, "", 13f, tone = Ink.SOFT)
+        private val wait = column {
+            put(flow, FILL, 8, top = 12f)
+            put(row { put(size, 0, part = 1f); put(speed) }, FILL, top = 5f)
+        }
+        private val fault = Say(this@MainActivity, "", 13f, tone = Ink.WARM)
+
+        private val mic = Step("۲", "میکروفون", "صدا در گوشی می‌ماند", "اجازه") { ask() }
+        private val service = Step("۳", "دسترس‌پذیری", "برای نوشتن در همه برنامه‌ها", "روشن کردن") { services() }
+        private val help = column {
+            pad(12f, 12f)
+            round(this, 14f, Ink.WELL)
+            put(Say(context, "اگر اندروید اجازه نداد", 14f, 700), FILL)
+            put(Say(context, "۱. در فهرست دسترس‌پذیری روی «نویس» بزنید و پیام را ببندید", 13f), FILL, top = 6f)
+            put(Say(context, "۲. در اطلاعات برنامه، سه نقطه بالا و «مجاز کردن تنظیمات محدودشده» را بزنید", 13f), FILL, top = 6f)
+            put(Say(context, "۳. برگردید و «روشن کردن» را دوباره بزنید", 13f), FILL, top = 6f)
+            put(row { gravity = Gravity.RIGHT; put(Key(context, "اطلاعات برنامه", false) { info() }) }, FILL, top = 10f)
+        }
+
+        init {
+            for (v in listOf(wait, fault, help)) v.visibility = View.GONE
+            model.more.put(wait, FILL)
+            model.more.put(fault, FILL, top = 8f)
+            service.more.put(help, FILL, top = 12f)
+            for (s in listOf(model, mic, service)) list.put(s.card, FILL, bottom = 12f)
+            Models.onChange = ::load
+            load()
+        }
+
+        fun done(m: Boolean, r: Boolean, s: Boolean, shut: Boolean) {
+            model.done = m
+            mic.done = r
+            service.done = s
+            if (shut != (help.visibility == View.VISIBLE)) { smooth(); help.visibility = if (shut) View.VISIBLE else View.GONE }
+        }
+
+        private fun load() {
+            val s = Models.state
+            val begun = s.done > 0 || s.running
+            root.keepScreenOn = s.running
+            model.key.change(if (s.running) "ایست" else if (begun) "ادامه" else "دریافت")
+            model.key.strong = !s.running
+            if (begun != (wait.visibility == View.VISIBLE) || (s.failed != null) != (fault.visibility == View.VISIBLE)) smooth()
+            wait.visibility = if (begun) View.VISIBLE else View.GONE
+            fault.visibility = if (s.failed != null) View.VISIBLE else View.GONE
+            flow.show((s.done.toFloat() / Models.total).coerceIn(0f, 1f), s.running)
+            size.text = "${mega(s.done, 1)} از ${mega(Models.total)} مگابایت"
+            speed.text = if (s.running && s.speed > 0) "${mega(s.speed, 1)} مگابایت در ثانیه" else ""
+            when (s.failed) {
+                Models.Why.SPACE -> fault.text = "حافظه گوشی پر است. ۹۰ مگابایت جا لازم است"
+                Models.Why.DAMAGED -> fault.text = "فایل ناقص رسید و پاک شد. دوباره دریافت کنید"
+                Models.Why.NET -> fault.text = "اتصال برقرار نشد. دریافت از همین‌جا ادامه پیدا می‌کند"
+                null -> {}
             }
         }
+
+        fun refused() = mic.key.change("تنظیمات")
     }
-}
 
-// --- the first start ------------------------------------------------------------------------------------------------
+    private fun mega(bytes: Long, places: Int = 0) = String.format(java.util.Locale.ROOT, "%.${places}f", bytes / 1e6)
+        .map { if (it in '0'..'9') '۰' + (it - '0') else '٫' }.joinToString("")
 
-@Composable
-private fun Setup(ready: Ready) {
-    val c = LocalContext.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(12.dp)) {
-        Fetch(ready.model)
-        Mic(ready.mic)
-        Service(ready.service, remember(ready) { shut(c) })
-        Spacer(Modifier.height(8.dp))
+    private var asked = 0L
+    private var refused = false
+
+    private fun ask() {
+        if (refused) return info()
+        asked = SystemClock.elapsedRealtime()
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
     }
-}
 
-@Composable
-private fun Step(n: String, title: String, about: String, done: Boolean, key: @Composable () -> Unit, more: @Composable () -> Unit = {}) {
-    val ink = LocalInk.current
-    Card(line = animateColorAsState(if (done) ink.accent.copy(alpha = 0.45f) else ink.line, tween(320), label = "step").value) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Mark(n, done)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                    Say(title, size = 16.sp, weight = 700)
-                    Say(about, size = 13.sp, color = ink.soft)
-                }
-                Spacer(Modifier.width(12.dp))
-                AnimatedVisibility(!done, enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(targetScale = 0.8f)) { key() }
-            }
-            AnimatedVisibility(!done, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) { Column { more() } }
-        }
-    }
-}
-
-private fun digits(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else if (it == '.') '٫' else it }.joinToString("")
-private fun mega(bytes: Long, places: Int = 0) = digits(String.format(java.util.Locale.ROOT, "%.${places}f", bytes / 1e6))
-
-@Composable
-private fun Fetch(done: Boolean) {
-    val c = LocalContext.current
-    val ink = LocalInk.current
-    var s by remember { mutableStateOf(Models.state) }
-    DisposableEffect(Unit) { Models.look(c); Models.onChange = { s = Models.state }; s = Models.state; onDispose { Models.onChange = null } }
-    val view = LocalView.current
-    DisposableEffect(s.running) { view.keepScreenOn = s.running; onDispose { view.keepScreenOn = false } }
-    val started = s.done > 0 || s.running
-    Step("۱", "مدل فارسی", "${mega(Models.total)} مگابایت، فقط یک بار", done, {
-        AnimatedContent(when { s.running -> "ایست"; started -> "ادامه"; else -> "دریافت" }, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "fetch") {
-            Key(it, strong = it != "ایست") { if (s.running) Models.pause() else Models.start(c) }
-        }
-    }) {
-        AnimatedVisibility(started, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            Column(Modifier.padding(top = 12.dp)) {
-                val f by animateFloatAsState((s.done.toFloat() / Models.total).coerceIn(0f, 1f), tween(400), label = "progress")
-                val fill by animateColorAsState(if (s.running) ink.accent else ink.soft, label = "fill")
-                Canvas(Modifier.fillMaxWidth().height(8.dp)) {
-                    val y = size.height / 2
-                    drawLine(ink.well, Offset(y, y), Offset(size.width - y, y), size.height, StrokeCap.Round)
-                    if (f > 0f) drawLine(fill, Offset(y, y), Offset(y + (size.width - 2 * y) * f, y), size.height, StrokeCap.Round)
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                    Say("${mega(s.done, 1)} از ${mega(Models.total)} مگابایت", size = 13.sp, color = ink.soft)
-                    Spacer(Modifier.weight(1f))
-                    if (s.running && s.speed > 0) Say("${mega(s.speed, 1)} مگابایت در ثانیه", size = 13.sp, color = ink.soft)
-                }
-            }
-        }
-        AnimatedVisibility(s.failed != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            var why by remember { mutableStateOf(s.failed) }
-            if (s.failed != null) why = s.failed
-            Say(when (why) {
-                Models.Why.SPACE -> "حافظه گوشی پر است. ۹۰ مگابایت جا لازم است"
-                Models.Why.DAMAGED -> "فایل ناقص رسید و پاک شد. دوباره دریافت کنید"
-                else -> "اتصال برقرار نشد. دریافت از همین‌جا ادامه پیدا می‌کند"
-            }, Modifier.fillMaxWidth().padding(top = 8.dp), size = 13.sp, color = ink.warm)
-        }
-    }
-}
-
-@Composable
-private fun Mic(done: Boolean) {
-    val act = LocalContext.current as MainActivity
-    var refused by rememberSaveable { mutableStateOf(false) }
-    var asked by remember { mutableLongStateOf(0L) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+    override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
         // A phone that will not ask again answers at once; a person needs longer.
-        refused = !ok && SystemClock.elapsedRealtime() - asked < 400 && !act.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
-    }
-    Step("۲", "میکروفون", "صدا در گوشی می‌ماند", done, {
-        Key(if (refused) "تنظیمات" else "اجازه") { if (refused) info(act) else { asked = SystemClock.elapsedRealtime(); ask.launch(Manifest.permission.RECORD_AUDIO) } }
-    })
-}
-
-private fun info(c: Context) = c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-
-/** The list of accessibility services, on the row of this app where the phone knows how. */
-private fun services(c: Context) {
-    val me = ComponentName(c, NevisService::class.java).flattenToString()
-    c.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        .putExtra(":settings:fragment_args_key", me)
-        .putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", me) }))
-}
-
-@Composable
-private fun Service(done: Boolean, shut: Boolean) {
-    val c = LocalContext.current
-    val ink = LocalInk.current
-    Step("۳", "دسترس‌پذیری", "برای نوشتن در همه برنامه‌ها", done, { Key("روشن کردن") { services(c) } }) {
-        AnimatedVisibility(shut, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            Column(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ink.well).padding(12.dp), Arrangement.spacedBy(6.dp), Alignment.End) {
-                Say("اگر اندروید اجازه نداد", Modifier.fillMaxWidth(), size = 14.sp, weight = 700)
-                Say("۱. در فهرست دسترس‌پذیری روی «نویس» بزنید و پیام را ببندید", Modifier.fillMaxWidth(), size = 13.sp)
-                Say("۲. در اطلاعات برنامه، سه نقطه بالا و «مجاز کردن تنظیمات محدودشده» را بزنید", Modifier.fillMaxWidth(), size = 13.sp)
-                Say("۳. برگردید و «روشن کردن» را دوباره بزنید", Modifier.fillMaxWidth(), size = 13.sp)
-                Key("اطلاعات برنامه", Modifier.padding(top = 4.dp), strong = false) { info(c) }
-            }
+        if (!mic() && SystemClock.elapsedRealtime() - asked < 400 && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            refused = true
+            steps?.refused()
         }
     }
-}
 
-// --- the page after that --------------------------------------------------------------------------------------------
+    private fun info() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
 
-@Composable
-private fun Home(theme: Int, onTheme: (Int) -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(12.dp)) {
-        Paper()
-        Card {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                var always by remember { mutableStateOf(Prefs.always) }
-                Pick("نمایش دکمه", listOf("هنگام نوشتن", "همیشه"), if (always) 1 else 0) { always = it == 1; Prefs.always = always }
-                var size by remember { mutableIntStateOf(Prefs.size) }
-                Pick("اندازه دکمه", listOf("کوچک", "متوسط", "بزرگ"), size) { size = it; Prefs.size = it }
-                val waits = listOf(2, 4, 8)
-                var silence by remember { mutableIntStateOf(Prefs.silence) }
-                Pick("پایان با سکوت", listOf("۲ ثانیه", "۴ ثانیه", "۸ ثانیه"), waits.indexOf(silence).coerceAtLeast(0)) { silence = waits[it]; Prefs.silence = silence }
-                Pick("پوسته", listOf("گوشی", "روشن", "تیره"), theme, onTheme)
-            }
+    /** The list of accessibility services, on the row of this app where the phone knows how. */
+    private fun services() {
+        val me = ComponentName(this, NevisService::class.java).flattenToString()
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(":settings:fragment_args_key", me)
+            .putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", me) }))
+    }
+
+    // --- the page after that ------------------------------------------------------------------------------------
+
+    private fun home(list: LinearLayout) = list.run {
+        put(paper(), FILL, 168, bottom = 12f)
+        put(card {
+            pad(14f, 8f)
+            pick("نمایش دکمه", listOf("هنگام نوشتن", "همیشه"), if (Prefs.always) 1 else 0) { Prefs.always = it == 1 }
+            pick("اندازه دکمه", listOf("کوچک", "متوسط", "بزرگ"), Prefs.size) { Prefs.size = it }
+            val waits = listOf(2, 4, 8)
+            pick("پایان با سکوت", listOf("۲ ثانیه", "۴ ثانیه", "۸ ثانیه"), waits.indexOf(Prefs.silence).coerceAtLeast(0)) { Prefs.silence = waits[it] }
+            pick("پوسته", listOf("گوشی", "روشن", "تیره"), Prefs.theme) { Prefs.theme = it; theme() }
+        }, FILL, bottom = 12f)
+        put(card {
+            pad(14f, 4f)
+            switch("نقطه و ویرگول", Prefs.marks) { Prefs.marks = it }
+            switch("لرزش هنگام شروع و پایان", Prefs.buzz) { Prefs.buzz = it }
+        }, FILL, bottom = 16f)
+    }
+
+    private fun LinearLayout.pick(name: String, words: List<String>, chosen: Int, onPick: (Int) -> Unit) = put(row {
+        put(Say(context, name, 14f, 500, side = Gravity.LEFT), 0, part = 1f, right = 8f)
+        put(Choice(context, words, chosen, onPick), 218, 38)
+    }, FILL, top = 6f, bottom = 6f)
+
+    private fun LinearLayout.switch(name: String, on: Boolean, onChange: (Boolean) -> Unit) = put(row {
+        val t = Toggle(context, on)
+        put(Say(context, name, 14f, 500, side = Gravity.LEFT), 0, part = 1f)
+        put(t, 46, 27)
+        contentDescription = name
+        role("Switch") { t.on }
+        press { t.on = !t.on; onChange(t.on) }
+    }, FILL, 50)
+
+    /** A sheet to try the button on: the phone's own text field, with everything it can do. */
+    private fun paper() = FrameLayout(this).apply {
+        val back = GradientDrawable().apply { cornerRadius = 20 * dp }
+        background = back
+        var lit = 0f
+        val clear = Cross(context)
+        val text = EditText(context).apply {
+            id = R.id.paper
+            hint = "اینجا بزنید، بعد دکمه کنار صفحه را بزنید و حرف بزنید"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setLineSpacing(0f, 1.1f)
+            gravity = Gravity.TOP or Gravity.RIGHT
+            textDirection = View.TEXT_DIRECTION_ANY_RTL
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            background = null
+            setPadding(px(16f), px(12f), px(16f), px(44f))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable) = clear.appear(s.isNotEmpty())
+            })
         }
-        Card {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
-                var marks by remember { mutableStateOf(Prefs.marks) }
-                Switch("نقطه و ویرگول", marks) { marks = it; Prefs.marks = it }
-                var buzz by remember { mutableStateOf(Prefs.buzz) }
-                Switch("لرزش هنگام شروع و پایان", buzz) { buzz = it; Prefs.buzz = it }
-            }
+        fun paint() {
+            back.setColor(Ink.now[Ink.CARD])
+            back.setStroke(px(1f + lit), Ink.mix(Ink.now[Ink.LINE], Ink.now[Ink.ACCENT], lit))
         }
-        Spacer(Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun Pick(name: String, words: List<String>, chosen: Int, onPick: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Say(name, Modifier.weight(1f), size = 14.sp, weight = 500, align = androidx.compose.ui.text.style.TextAlign.Left)
-        Choice(words, chosen, Modifier.width(218.dp), onPick)
-    }
-}
-
-@Composable
-private fun Switch(name: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().semantics { toggleableState = if (on) ToggleableState.On else ToggleableState.Off }.press(role = Role.Switch) { onChange(!on) }.padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Say(name, Modifier.weight(1f), size = 14.sp, weight = 500, align = androidx.compose.ui.text.style.TextAlign.Left)
-        Toggle(on)
-    }
-}
-
-/** A sheet to try the button on: the phone's own text field, with everything it can do. */
-@Composable
-private fun Paper() {
-    val ink = LocalInk.current
-    var focus by remember { mutableStateOf(false) }
-    var full by remember { mutableStateOf(false) }
-    var field by remember { mutableStateOf<EditText?>(null) }
-    val line by animateColorAsState(if (focus) ink.accent else ink.line, tween(220), label = "paper")
-    val wide by animateDpAsState(if (focus) 2.dp else 1.dp, spring(stiffness = Spring.StiffnessMediumLow), label = "paper line")
-    val shape = RoundedCornerShape(20.dp)
-    Box(Modifier.fillMaxWidth().height(168.dp).clip(shape).background(ink.card).border(wide, line, shape)) {
-        AndroidView({ c ->
-            EditText(c).apply {
-                field = this
-                id = R.id.paper
-                hint = "اینجا بزنید، بعد دکمه کنار صفحه را بزنید و حرف بزنید"
-                typeface = resources.getFont(R.font.vazirmatn)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                setLineSpacing(0f, 1.15f)
-                gravity = Gravity.TOP or Gravity.RIGHT
-                textDirection = View.TEXT_DIRECTION_ANY_RTL
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                background = null
-                val d = resources.displayMetrics.density
-                setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (44 * d).toInt())
-                setOnFocusChangeListener { _, on -> focus = on }
-                addTextChangedListener(object : TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                    override fun afterTextChanged(s: Editable) { full = s.isNotEmpty() }
-                })
-            }
-        }, Modifier.fillMaxSize(), update = {
-            it.setTextColor(ink.text.toArgb())
-            it.setHintTextColor(ink.soft.toArgb())
-            it.highlightColor = ink.accent.copy(alpha = 0.3f).toArgb()
-            for (d in listOf(it.textCursorDrawable, it.textSelectHandle, it.textSelectHandleLeft, it.textSelectHandleRight)) d?.setTint(ink.accent.toArgb())
-        })
+        text.setOnFocusChangeListener { _, on ->
+            ValueAnimator.ofFloat(lit, if (on) 1f else 0f).apply { duration = 220; addUpdateListener { lit = it.animatedValue as Float; paint() }; start() }
+        }
+        Ink.skin(this) {
+            paint()
+            text.setTextColor(Ink.now[Ink.TEXT])
+            text.setHintTextColor(Ink.now[Ink.SOFT])
+            val a = Ink.now[Ink.ACCENT]
+            text.highlightColor = a and 0xFFFFFF or 0x4D000000
+            for (d in listOf(text.textCursorDrawable, text.textSelectHandle, text.textSelectHandleLeft, text.textSelectHandleRight)) d?.setTint(a)
+        }
+        addView(text, FrameLayout.LayoutParams(FILL, FILL))
         // The clear key stands on the side that Persian lines end on.
-        AnimatedVisibility(full, Modifier.align(Alignment.BottomStart), enter = fadeIn() + scaleIn(initialScale = 0.6f), exit = fadeOut() + scaleOut(targetScale = 0.6f)) {
-            Box(Modifier.padding(8.dp).size(34.dp).semantics { contentDescription = "پاک کردن" }.press { field?.text?.clear() }.clip(CircleShape).background(ink.well), Alignment.Center) {
-                Canvas(Modifier.size(11.dp)) {
-                    drawLine(ink.text, Offset.Zero, Offset(size.width, size.height), 2.dp.toPx(), StrokeCap.Round)
-                    drawLine(ink.text, Offset(size.width, 0f), Offset(0f, size.height), 2.dp.toPx(), StrokeCap.Round)
-                }
-            }
-        }
+        clear.visibility = View.INVISIBLE
+        clear.contentDescription = "پاک کردن"
+        clear.role("Button")
+        clear.press { text.text.clear() }
+        addView(clear, FrameLayout.LayoutParams(px(34f), px(34f), Gravity.BOTTOM or Gravity.LEFT).apply { setMargins(px(9f), 0, 0, px(9f)) })
     }
 }

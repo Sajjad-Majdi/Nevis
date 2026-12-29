@@ -7,6 +7,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.annotation.TargetApi
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -37,7 +38,6 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
-import androidx.annotation.RequiresApi
 import kotlin.math.abs
 
 /**
@@ -121,7 +121,7 @@ class NevisService : AccessibilityService() {
     private var seen = false
     private var secret = false
 
-    @RequiresApi(33)
+    @TargetApi(33)
     private inner class Field : InputMethod(this) {
         override fun onStartInput(e: EditorInfo, restarting: Boolean) {
             super.onStartInput(e, restarting)
@@ -141,7 +141,7 @@ class NevisService : AccessibilityService() {
         }
     }
 
-    @RequiresApi(33)
+    @TargetApi(33)
     override fun onCreateInputMethod(): InputMethod = Field()
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {

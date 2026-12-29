@@ -1,6 +1,7 @@
 package com.sm.nevis
 
 import android.accessibilityservice.AccessibilityService
+import android.annotation.TargetApi
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
@@ -12,7 +13,6 @@ import android.text.InputType
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
-import androidx.annotation.RequiresApi
 
 /**
  * Writes one turn's text into the field that has the focus, live: each new version of the text changes only the letters
@@ -106,7 +106,7 @@ class Pen(private val s: AccessibilityService) {
     }
 
     /** Through the input connection, as a keyboard writes. */
-    @RequiresApi(33)
+    @TargetApi(33)
     private inner class Line(override val next: Way?) : Way() {
         private var lead = ""
         private var after: Char? = null
