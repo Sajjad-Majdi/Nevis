@@ -15,7 +15,7 @@ android {
         applicationId = "com.sm.nevis"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
+        versionCode = 2
         versionName = "1.0.0"
         ndk { abiFilters += "arm64-v8a" }
         // The model comes through a relay; its address and this app's token stay out of git (secrets/api.properties).

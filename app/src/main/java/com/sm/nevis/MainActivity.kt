@@ -119,16 +119,28 @@ class MainActivity : Activity() {
 
     private fun mic() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    /** Android 13+ keeps accessibility shut for an app that did not come from a store. */
-    private fun shut(): Boolean = Build.VERSION.SDK_INT >= 33 && runCatching {
-        @Suppress("DEPRECATION")
-        when (getSystemService(AppOpsManager::class.java).unsafeCheckOpRawNoThrow("android:access_restricted_settings", Process.myUid(), packageName)) {
-            AppOpsManager.MODE_ALLOWED -> false
-            AppOpsManager.MODE_DEFAULT -> packageManager.getInstallSourceInfo(packageName).packageSource in
-                listOf(PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE, PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
-            else -> true
+    /** Android's lock on accessibility for an app that came as a file ("restricted setting", Android 13+). */
+    private enum class Lock { NONE, SHUT, SEEN, OPEN }
+    private var silent = false
+
+    /**
+     * SHUT until he taps the grey row and sees Android's message, SEEN from then on (only now App info has the menu that
+     * opens it), OPEN after that. Newer phones refuse to tell an app this (Android 17 does): then it counts as SHUT,
+     * unless the app came from a store.
+     */
+    private fun lock(): Lock {
+        if (Build.VERSION.SDK_INT < 33) return Lock.NONE
+        val mode = if (silent) null else try {
+            @Suppress("DEPRECATION")
+            getSystemService(AppOpsManager::class.java).unsafeCheckOpRawNoThrow("android:access_restricted_settings", Process.myUid(), packageName)
+        } catch (_: Exception) { silent = true; null }
+        return when (mode) {
+            AppOpsManager.MODE_ALLOWED -> Lock.OPEN
+            AppOpsManager.MODE_IGNORED -> Lock.SEEN
+            AppOpsManager.MODE_ERRORED -> Lock.SHUT
+            else -> if (packageManager.getInstallSourceInfo(packageName).packageSource == PackageInstaller.PACKAGE_SOURCE_STORE) Lock.NONE else Lock.SHUT
         }
-    }.getOrDefault(true)
+    }
 
     private var leaving = false
 
@@ -138,7 +150,7 @@ class MainActivity : Activity() {
         val mic = mic()
         val on = NevisService.live != null
         val ready = model && mic && on
-        steps?.done(model, mic, on, !on && shut())
+        steps?.done(model, mic, on, lock())
         if (home == ready || leaving) return
         if (home == false) {
             // The last check is drawn before the page changes.
@@ -146,7 +158,7 @@ class MainActivity : Activity() {
             main.postDelayed({ leaving = false; swap(true) }, 750)
         } else {
             swap(ready)
-            steps?.done(model, mic, on, !on && shut())
+            steps?.done(model, mic, on, lock())
         }
     }
 
@@ -196,15 +208,16 @@ class MainActivity : Activity() {
         val mark = Mark(this@MainActivity, n, false)
         val key = Key(this@MainActivity, act, true, click)
         val more = column {}
-        val card = card {
-            put(row {
+        val head = row {
                 put(mark, 32, 32)
                 put(column {
                     put(Say(context, title, 16f, 700), FILL)
                     put(Say(context, about, 13f, tone = Ink.SOFT), FILL, top = 1f)
                 }, 0, part = 1f, left = 10f, right = 14f)
                 put(key)
-            }, FILL)
+            }
+        val card = card {
+            put(head, FILL)
             put(more, FILL)
         }
         var done = false
@@ -216,6 +229,42 @@ class MainActivity : Activity() {
                 key.visibility = if (x) View.GONE else View.VISIBLE
                 more.visibility = if (x) View.GONE else View.VISIBLE
             }
+    }
+
+    /** One step of the guide: large, with its own key, and lit while it is the one to do now. */
+    private inner class Stair(n: String, title: String, about: String, act: String, click: () -> Unit) {
+        private val mark = Mark(this@MainActivity, n, false, Ink.CARD)
+        private val key = Key(this@MainActivity, act, false, click)
+        private val back = GradientDrawable().apply { cornerRadius = 16 * dp }
+        val view = column {
+            pad(12f, 12f)
+            background = back
+            put(row {
+                put(mark, 36, 36)
+                put(column {
+                    put(Say(context, title, 16f, 700), FILL)
+                    put(Say(context, about, 14f, tone = Ink.SOFT), FILL, top = 2f)
+                }, 0, part = 1f, left = 10f)
+            }, FILL)
+            put(key, FILL, top = 10f)
+        }
+        private var lit = 0f
+        private var now = false
+
+        init { Ink.skin(view) { paint() } }
+
+        private fun paint() {
+            back.setColor(Ink.now[Ink.WELL])
+            back.setStroke(view.px(1f + lit), Ink.mix(Ink.now[Ink.WELL], Ink.now[Ink.ACCENT], lit))
+        }
+
+        fun show(done: Boolean, turn: Boolean) {
+            if (done != mark.done) { mark.done = done; smooth(); key.visibility = if (done) View.GONE else View.VISIBLE }
+            if (turn == now) return
+            now = turn
+            key.strong = turn
+            ValueAnimator.ofFloat(lit, if (turn) 1f else 0f).apply { duration = 260; addUpdateListener { lit = it.animatedValue as Float; paint() }; start() }
+        }
     }
 
     private inner class Steps(list: LinearLayout) {
@@ -232,32 +281,46 @@ class MainActivity : Activity() {
         private val fault = Say(this@MainActivity, "", 13f, tone = Ink.WARM)
 
         private val mic = Step("۲", "میکروفون", "صدا در گوشی می‌ماند", "اجازه") { ask() }
-        private val service = Step("۳", "دسترس‌پذیری", "برای نوشتن در همه برنامه‌ها", "روشن کردن") { services() }
-        private val help = column {
-            pad(12f, 12f)
-            round(this, 14f, Ink.WELL)
-            put(Say(context, "اگر اندروید اجازه نداد", 14f, 700), FILL)
-            put(Say(context, "۱. در فهرست دسترس‌پذیری روی «نویس» بزنید و پیام را ببندید", 13f), FILL, top = 6f)
-            put(Say(context, "۲. در اطلاعات برنامه، سه نقطه بالا و «مجاز کردن تنظیمات محدودشده» را بزنید", 13f), FILL, top = 6f)
-            put(Say(context, "۳. برگردید و «روشن کردن» را دوباره بزنید", 13f), FILL, top = 6f)
-            put(row { gravity = Gravity.RIGHT; put(Key(context, "اطلاعات برنامه", false) { info() }) }, FILL, top = 10f)
+        private val service = Step("۳", "دسترس‌پذیری", "برای نوشتن در همه برنامه‌ها", "روشن کردن") { services(1) }
+
+        /** The way through Android's lock. Its words are the ones that the phone shows. */
+        private val one = Stair("۱", "روی «نویس» خاکستری بزنید", "پیامی باز می‌شود، آن را ببندید", "باز کردن فهرست") { services(2) }
+        private val two = Stair("۲", "قفل «حالت محدود» را باز کنید",
+            "سه نقطه بالای صفحه، بعد «اجازه دادن به تنظیمات محدودشده»\nسه نقطه نیست؟ اول قدم ۱", "اطلاعات برنامه") { Prefs.way = 3; info() }
+        private val three = Stair("۳", "«نویس» را روشن کنید", "هنوز خاکستری است؟ اول قدم ۱ و ۲", "روشن کردن") { services(3) }
+        private val guide = column {
+            put(Say(context, "اندروید «نویس» را قفل کرده است", 18f, 700), FILL)
+            put(Say(context, "در فهرست نوشته است: با تنظیم «حالت محدود» کنترل می‌شود", 14f, tone = Ink.WARM), FILL, top = 2f)
+            for (s in listOf(one, two, three)) put(s.view, FILL, top = 10f)
         }
 
         init {
-            for (v in listOf(wait, fault, help)) v.visibility = View.GONE
+            for (v in listOf(wait, fault, guide)) v.visibility = View.GONE
             model.more.put(wait, FILL)
             model.more.put(fault, FILL, top = 8f)
-            service.more.put(help, FILL, top = 12f)
+            service.more.put(guide, FILL)
             for (s in listOf(model, mic, service)) list.put(s.card, FILL, bottom = 12f)
             Models.onChange = ::load
             load()
         }
 
-        fun done(m: Boolean, r: Boolean, s: Boolean, shut: Boolean) {
+        fun done(m: Boolean, r: Boolean, s: Boolean, lock: Lock) {
             model.done = m
             mic.done = r
             service.done = s
-            if (shut != (help.visibility == View.VISIBLE)) { smooth(); help.visibility = if (shut) View.VISIBLE else View.GONE }
+            val locked = !s && lock != Lock.NONE && (lock == Lock.SEEN || Prefs.way > 0)
+            if (locked != (guide.visibility == View.VISIBLE)) {
+                smooth()
+                guide.visibility = if (locked) View.VISIBLE else View.GONE
+                service.head.visibility = if (locked) View.GONE else View.VISIBLE
+                if (locked) main.postDelayed({ (page as? ScrollView)?.smoothScrollTo(0, service.card.top) }, 360)
+            }
+            if (!locked) return
+            // Ticks only for what the phone itself says; the light follows it, or else the way he went.
+            val next = when (lock) { Lock.OPEN -> 3; Lock.SEEN -> 2; else -> Prefs.way }
+            one.show(lock == Lock.SEEN || lock == Lock.OPEN, next == 1)
+            two.show(lock == Lock.OPEN, next == 2)
+            three.show(false, next == 3)
         }
 
         private fun load() {
@@ -306,7 +369,8 @@ class MainActivity : Activity() {
     private fun info() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
 
     /** The list of accessibility services, on the row of this app where the phone knows how. */
-    private fun services() {
+    private fun services(next: Int) {
+        Prefs.way = next
         val me = ComponentName(this, NevisService::class.java).flattenToString()
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(":settings:fragment_args_key", me)
             .putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", me) }))

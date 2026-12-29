@@ -238,7 +238,7 @@ class Toggle(c: Context, on: Boolean) : View(c) {
 
 /** The mark of a step: its number while it waits, a check drawn by the pen when it is done. */
 @SuppressLint("ViewConstructor")
-class Mark(c: Context, private val n: String, done: Boolean) : View(c) {
+class Mark(c: Context, private val n: String, done: Boolean, private val base: Int = Ink.WELL) : View(c) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val word = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
@@ -256,7 +256,7 @@ class Mark(c: Context, private val n: String, done: Boolean) : View(c) {
         val s = width.toFloat()
         val pop = 1f + 0.12f * (1f - abs(2 * f.at - 1f))
         c.scale(pop, pop, s / 2, s / 2)
-        fill.color = Ink.mix(Ink.now[Ink.WELL], Ink.now[Ink.ACCENT], f.at)
+        fill.color = Ink.mix(Ink.now[base], Ink.now[Ink.ACCENT], f.at)
         c.drawCircle(s / 2, s / 2, s * 0.45f, fill)
         word.color = Ink.now[Ink.WARM]
         word.alpha = (255 * (1f - f.at)).toInt()

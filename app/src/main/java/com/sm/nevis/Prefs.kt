@@ -32,6 +32,14 @@ object Prefs {
         get() = p.getInt("theme", 0)
         set(v) = p.edit().putInt("theme", v).apply()
 
+    /**
+     * How far he is on the way through Android's lock: 0 the accessibility list was never opened, else the step to do
+     * next. It moves on when a step's page is opened, because most phones do not tell an app about its own lock.
+     */
+    var way: Int
+        get() = p.getInt("way", 0)
+        set(v) = p.edit().putInt("way", v).apply()
+
     /** The button's place: the edge, and its centre as a part of the screen's height. */
     val right: Boolean get() = p.getBoolean("right", true)
     val height: Float get() = p.getFloat("height", 0.42f)
