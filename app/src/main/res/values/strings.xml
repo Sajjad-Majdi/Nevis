@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">نویس</string>
+    <string name="service_about">دکمه نویس کنار صفحه می‌ماند و گفته شما را در خانه متنی همان برنامه می‌نویسد. متن خانه فقط برای نوشتن در جای درست خوانده می‌شود. صدا و متن ذخیره نمی‌شود و از گوشی بیرون نمی‌رود.</string>
+</resources>

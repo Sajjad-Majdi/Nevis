@@ -1,0 +1,22 @@
+# libnevisear.so: Nevis's ear. TinyASR (../tinyasr, GPL-3) behind a few plain JNI functions; no other crates.
+[package]
+name = "nevisear"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tinyasr = { path = "../tinyasr" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# tinyasr is a copy of the library, not a member of this build's workspace
+[workspace]
