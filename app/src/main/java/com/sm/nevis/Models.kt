@@ -16,16 +16,16 @@ import java.util.zip.GZIPInputStream
 
 /**
  * The speech packs are not in the APK. The pack of the chosen language and the voice detector are fetched once, straight
- * from their public Hugging Face repo or, when that is blocked, through the [Relay]. They go on where a broken connection
- * stopped and are used only when the SHA-256 is right. Several packs may stay on the phone.
+ * from their public Hugging Face repo. When that is blocked, Persian has a copy on Google Drive, and every language comes
+ * through the [Relay]. They go on where a broken connection stopped and are used only when the SHA-256 is right. Several packs may stay on the phone.
  */
 object Models {
-    /** `https://`[at] serves a gzip of [wire] bytes ([sha]); unpacked it is [size] bytes. */
-    class Spec(val name: String, val at: String, val size: Long, val wire: Long, val sha: String)
+    /** `https://`[at] serves a gzip of [wire] bytes ([sha]); unpacked it is [size] bytes. Its copy on Google Drive is [drive]. */
+    class Spec(val name: String, val at: String, val size: Long, val wire: Long, val sha: String, val drive: String? = null)
 
     private const val FROM = "huggingface.co/TelegramMessenger/TinyASR/resolve/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models/"
-    val VAD = Spec("vad.onnx", FROM + "silero_vad.onnx.gz", 2_204_103, 1_936_861, "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13")
-    private fun spec(p: Pack) = Spec(p.name + ".tzf", FROM + p.name + ".tzf.gz", p.size, p.wire, p.sha)
+    val VAD = Spec("vad.onnx", FROM + "silero_vad.onnx.gz", 2_204_103, 1_936_861, "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", "1Xj6f-JjGHKoIQueeLkXElnhi4rar-51S")
+    private fun spec(p: Pack) = Spec(p.name + ".tzf", FROM + p.name + ".tzf.gz", p.size, p.wire, p.sha, if (p.name == "fa") "1PuBcaRct1c04qNlQunK9HOvG9TeWXMqz" else null)
 
     private fun dir(c: Context) = File(c.filesDir, "models").apply { mkdirs() }
     private fun file(c: Context, s: Spec) = File(dir(c), s.name)
@@ -125,6 +125,7 @@ object Models {
 
     /** Debug builds can fetch from a server on the desk, so that a test costs no internet. */
     var near: String? = null
+    private val test get() = (BuildConfig.DEBUG || BuildConfig.PROBE) && near != null
 
     private class Damaged : IOException()
     private class NoSpace : IOException()
@@ -139,15 +140,24 @@ object Models {
             if (has(c, s)) continue
             val part = part(c, s)
             if (part.length() > s.wire) part.delete()
+            // Hugging Face first, Google Drive for Persian only, our relay last.
+            val leaf = s.at.substringAfterLast('/')
+            val ways = buildList {
+                add(if (test) near + leaf else "https://" + s.at)
+                if (p.name == "fa" && s.drive != null) add("https://drive.usercontent.google.com/download?id=${s.drive}&export=download&confirm=t")
+                if (test) add(near + "relay/" + leaf) else if (Relay.base.isNotEmpty()) add(Relay.base + "/" + s.at)
+            }
+            var way = 0
             var tries = 0
-            var relay = false
             while (part.length() < s.wire) {
                 val from = part.length()
                 try {
-                    val con = open(if ((BuildConfig.DEBUG || BuildConfig.PROBE) && near != null) near + s.at.substringAfterLast('/') else if (relay) Relay.base + "/" + s.at else "https://" + s.at, from, halt)
+                    val con = open(ways[way], from, halt)
                     try {
                         val code = con.responseCode
                         if (code !in 200..299) throw IOException("HTTP $code")
+                        // Google Drive answers with a page when it holds a file back.
+                        if (con.contentType?.startsWith("text/") == true) throw IOException("a page")
                         if (con.contentLengthLong.let { it >= 0 && it != s.wire && it != s.wire - from }) throw IOException("another file")
                         // An answer that ignores the range sends the whole file: start over.
                         val at = if (from > 0 && code != HttpURLConnection.HTTP_PARTIAL) 0L else from
@@ -179,10 +189,10 @@ object Models {
                     } finally { con.disconnect() }
                 } catch (e: IOException) {
                     if (halt.get()) throw InterruptedException()
-                    Log.i("Nevis", "${if (relay) "relay" else "direct"}: $e")
-                    // Bytes that came are progress; without any, the other way gets its turn. Two tries each.
-                    if (part.length() > from) tries = 0 else if (Relay.base.isNotEmpty()) relay = !relay
-                    if (++tries >= 5) throw e
+                    Log.i("Nevis", "way $way: $e")
+                    // Bytes that came are progress; without any, the next way gets its turn. Two tries each.
+                    if (part.length() > from) tries = 0 else way = (way + 1) % ways.size
+                    if (++tries > 2 * ways.size) throw e
                     Thread.sleep(700)
                 }
             }

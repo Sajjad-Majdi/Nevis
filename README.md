@@ -23,7 +23,7 @@ bash native-ear/build.sh          # libnevisear.so, needs the Android NDK and th
 bash tools/pack.sh app/build/outputs/apk/release/app-release.apk Nevis.apk   # smaller, signed again
 ```
 
-`secrets/api.properties` can hold `RELAY_URL` and `RELAY_SECRET`, a second address for the model where Hugging Face is blocked. `android/key.properties` points to the signing key. Both stay out of git.
+`secrets/api.properties` can hold `RELAY_URL` and `RELAY_SECRET`, another address for the models where Hugging Face is blocked. The Persian model also has a copy on Google Drive, tried before that address. `android/key.properties` points to the signing key. Both stay out of git.
 
 ## Licence
 
