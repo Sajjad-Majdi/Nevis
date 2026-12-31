@@ -22,7 +22,6 @@ class Note(private val c: Context, private val wm: WindowManager) {
     private val text = TextView(c).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         setTextColor(0xFFF1F4FF.toInt())
-        textDirection = View.TEXT_DIRECTION_RTL
         maxLines = 3
         ellipsize = TextUtils.TruncateAt.END
         maxWidth = (230 * dp).toInt()
@@ -58,7 +57,8 @@ class Note(private val c: Context, private val wm: WindowManager) {
         if (frame.isAttachedToWindow) wm.updateViewLayout(frame, box)
     }
 
-    fun show(s: String, live: Boolean = false) {
+    fun show(s: String, live: Boolean = false, dir: Int = Ui.dir) {
+        text.textDirection = dir
         this.live = live
         // The newest words must be seen; Android itself cuts the start only of a single line.
         text.text = if (live && s.length > 84) "… " + s.takeLast(84).substringAfter(' ') else s

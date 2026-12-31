@@ -2,9 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- The internet is used once for the speech model, and once a day at most to ask for a newer version. Speech and text stay on the phone. -->
+    <!-- The internet is used only to download the speech models you choose. Speech and text stay on the phone. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Which keyboards are on: a Persian one puts Persian on top of the first question. -->
+    <queries><intent><action android:name="android.view.InputMethod" /></intent></queries>
 
     <application
         android:name=".App"

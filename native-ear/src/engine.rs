@@ -8,8 +8,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use tinyasr::{DEFAULT_BEAM, Event, Models, Session, Transcription, Word};
 
-const LANG: &str = "fa";
-
 /// A live session with the words it reported so far.
 struct Live {
     // declared first: dropped before the models it borrows
@@ -50,21 +48,21 @@ pub fn free(h: i64) {
     lock(&MODELS).remove(&h);
 }
 
-/// A whole clip (16 kHz mono) with the full-context pass.
-pub fn transcribe(h: i64, x: &[f32]) -> Result<String, String> {
+/// A whole clip (16 kHz mono) in one language of the pack, with the full-context pass.
+pub fn transcribe(h: i64, x: &[f32], lang: &str) -> Result<String, String> {
     let m = models(h)?;
-    let mut t = Transcription::new(&m, LANG, DEFAULT_BEAM)?;
+    let mut t = Transcription::new(&m, lang, DEFAULT_BEAM)?;
     t.push(x);
     t.finish();
     let words: Vec<Word> = t.flatten().collect();
     Ok(join([&words[..]]))
 }
 
-pub fn start(h: i64) -> Result<i64, String> {
+pub fn start(h: i64, lang: &str) -> Result<i64, String> {
     let m = models(h)?;
     // SAFETY: the Arc kept beside the session owns the models at a fixed address and outlives it (field order).
     let fixed: &'static Models = unsafe { &*Arc::as_ptr(&m) };
-    let session = Session::new(fixed, LANG, tinyasr::Options { low_cpu: true, ..Default::default() })?;
+    let session = Session::new(fixed, lang, tinyasr::Options { low_cpu: true, ..Default::default() })?;
     let s = NEXT.fetch_add(1, Ordering::Relaxed);
     lock(&LIVE).insert(s, Live { session, committed: Vec::new(), open: Vec::new(), tail: Vec::new(), shown: String::new(), _models: m });
     Ok(s)

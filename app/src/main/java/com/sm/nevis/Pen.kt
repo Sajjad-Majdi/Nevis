@@ -30,8 +30,13 @@ class Pen(private val s: AccessibilityService) {
     private var way: Way? = null
     @Volatile private var turn = 0
 
+    /** The language of this turn is written without spaces between words. */
+    @Volatile private var tight = false
+    private fun lead(before: Char?, text: String) = if (tight) "" else Words.lead(before, text)
+    private fun trail(after: Char?) = if (tight) "" else Words.trail(after)
+
     /** A new turn: nothing is written yet, the field is looked for at the first word. */
-    fun begin() { turn++; h.post { way = null } }
+    fun begin(tight: Boolean) { this.tight = tight; turn++; h.post { way = null } }
 
     /** The text so far. A version that is still waiting is dropped for this one. */
     fun live(text: String, then: (Result) -> Unit) {
@@ -121,10 +126,10 @@ class Pen(private val s: AccessibilityService) {
                 untouched = near(c)
                 val st = c.getSurroundingText(1, 1, 0)
                 val around = st?.text ?: ""
-                lead = Words.lead(st?.let { around.getOrNull(it.selectionStart - 1) }, text)
+                lead = this@Pen.lead(st?.let { around.getOrNull(it.selectionStart - 1) }, text)
                 after = st?.let { around.getOrNull(it.selectionEnd) }
             } else if (field != starts || !stands(c)) return false
-            val goal = lead + text + if (last) Words.trail(after) else ""
+            val goal = lead + text + if (last) trail(after) else ""
             if (goal == written) return true
             val same = Words.same(written, goal)
             if (written.length > same) c.deleteSurroundingText(written.length - same, 0)
@@ -179,9 +184,9 @@ class Pen(private val s: AccessibilityService) {
                 val b = n.textSelectionEnd.let { if (it < 0) now.length else it }.coerceAtMost(now.length)
                 pre = now.substring(0, minOf(a, b))
                 post = now.substring(maxOf(a, b))
-                lead = Words.lead(pre.lastOrNull(), text)
+                lead = this@Pen.lead(pre.lastOrNull(), text)
             } else if (now != pre + written + post) return false
-            val goal = lead + text + if (last) Words.trail(post.firstOrNull()) else ""
+            val goal = lead + text + if (last) trail(post.firstOrNull()) else ""
             if (goal == written) return true
             if (!set(goal)) return false
             written = goal
@@ -218,7 +223,7 @@ class Pen(private val s: AccessibilityService) {
             val now = text(n)
             val before = n.textSelectionStart.let { if (it > 0) now.getOrNull(it - 1) else null }
             val old = runCatching { board.primaryClip }.getOrNull() // Android gives it only to the app in front
-            clip(Words.lead(before, text) + text)
+            clip(lead(before, text) + text)
             val ok = n.performAction(AccessibilityNodeInfo.ACTION_PASTE)
             if (ok && old != null) { SystemClock.sleep(400); runCatching { board.setPrimaryClip(old) } }
             return ok
@@ -226,7 +231,7 @@ class Pen(private val s: AccessibilityService) {
     }
 
     private val board get() = s.getSystemService(ClipboardManager::class.java)
-    private fun clip(text: String) { runCatching { board.setPrimaryClip(ClipData.newPlainText("نویس", text)) }.onFailure { Log.w("Nevis", "clipboard", it) } }
+    private fun clip(text: String) { runCatching { board.setPrimaryClip(ClipData.newPlainText(t(R.string.app_name), text)) }.onFailure { Log.w("Nevis", "clipboard", it) } }
 
     companion object {
         private val LIVE = Any()

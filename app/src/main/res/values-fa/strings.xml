@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">نویس</string>
+    <string name="clear">پاک کردن</string>
+    <string name="back">بازگشت</string>
+    <string name="done">انجام شد</string>
+    <string name="left_to_do">مانده</string>
+    <string name="drop_about">نویس، نوشتن با صدا</string>
+    <string name="ask_title">به چه زبانی حرف می‌زنید؟</string>
+    <string name="ask_about">«نویس» گفته شما را به همین زبان می‌نویسد. زبان‌های دیگر را بعدا هم می‌توانید اضافه کنید.</string>
+    <string name="all_languages">همه زبان‌ها</string>
+    <string name="choose">انتخاب</string>
+    <string name="speech_language">زبان گفتار</string>
+    <string name="search">جستجوی زبان</string>
+    <string name="none_found">زبانی پیدا نشد</string>
+    <string name="on_phone">روی این گوشی</string>
+    <string name="mb">%s مگابایت</string>
+    <string name="mb_part">%s مگابایت، ناتمام</string>
+    <string name="get">دریافت</string>
+    <string name="get_mb">دریافت %s مگابایت</string>
+    <string name="use">استفاده</string>
+    <string name="in_use">زبان فعلی</string>
+    <string name="delete">حذف</string>
+    <string name="delete_sure">حذف شود؟</string>
+    <string name="early">" · آزمایشی، با خطای بیشتر"</string>
+    <string name="with_english">" · جمله‌های انگلیسی را هم می‌نویسد"</string>
+    <string name="step_model">مدل گفتار %s</string>
+    <string name="step_model_about">%s مگابایت، فقط یک بار</string>
+    <string name="step_mic">میکروفون</string>
+    <string name="step_mic_about">صدا در گوشی می‌ماند</string>
+    <string name="allow">اجازه</string>
+    <string name="step_service">دسترس‌پذیری</string>
+    <string name="step_service_about">برای نوشتن در همه برنامه‌ها</string>
+    <string name="turn_on">روشن کردن</string>
+    <string name="stop">ایست</string>
+    <string name="go_on">ادامه</string>
+    <string name="settings">تنظیمات</string>
+    <string name="lock_title">اندروید «نویس» را قفل کرده است</string>
+    <string name="lock_about">در فهرست نوشته است: با تنظیم «حالت محدود» کنترل می‌شود</string>
+    <string name="lock_1">روی «نویس» خاکستری بزنید</string>
+    <string name="lock_1_about">پیامی باز می‌شود، آن را ببندید</string>
+    <string name="lock_1_key">باز کردن فهرست</string>
+    <string name="lock_2">قفل «حالت محدود» را باز کنید</string>
+    <string name="lock_2_about">سه نقطه بالای صفحه، بعد «اجازه دادن به تنظیمات محدودشده»\nسه نقطه نیست؟ اول قدم ۱</string>
+    <string name="lock_2_key">اطلاعات برنامه</string>
+    <string name="lock_3">«نویس» را روشن کنید</string>
+    <string name="lock_3_about">هنوز خاکستری است؟ اول قدم ۱ و ۲</string>
+    <string name="so_far">%1$s از %2$s مگابایت</string>
+    <string name="speed">%s مگابایت در ثانیه</string>
+    <string name="fault_space">حافظه گوشی پر است. %s مگابایت جا لازم است</string>
+    <string name="fault_damaged">فایل ناقص رسید و پاک شد. دوباره دریافت کنید</string>
+    <string name="fault_net">اتصال برقرار نشد. دریافت از همین‌جا ادامه پیدا می‌کند</string>
+    <string name="paper_hint">اینجا بزنید، بعد دکمه کنار صفحه را بزنید و حرف بزنید</string>
+    <string name="show_button">نمایش دکمه</string>
+    <string name="size">اندازه دکمه</string>
+    <string name="silence">پایان با سکوت</string>
+    <string name="theme">پوسته</string>
+    <string name="page_language">زبان برنامه</string>
+    <string name="marks">نقطه و ویرگول</string>
+    <string name="buzz">لرزش هنگام شروع و پایان</string>
+    <string name="note_secret">در خانه رمز نوشته نمی‌شود</string>
+    <string name="note_no_ear">میکروفون یا مدل در دسترس نیست</string>
+    <string name="note_nothing">چیزی شنیده نشد</string>
+    <string name="note_copied">متن کپی شد</string>
+    <string name="consent_title">استفاده «نویس» از دسترس‌پذیری</string>
+    <string name="consent_intro">برای نوشتن گفته شما در برنامه‌های دیگر، «نویس» از AccessibilityService API اندروید استفاده می‌کند.</string>
+    <string name="consent_read">چه چیزی خوانده می‌شود</string>
+    <string name="consent_use">برای چه</string>
+    <string name="consent_goes">این داده‌ها کجا می‌رود</string>
+    <string name="consent_end">هر وقت بخواهید، در تنظیمات اندروید خاموشش کنید.</string>
+    <string name="consent_yes">موافقم</string>
+    <string name="consent_no">الان نه</string>
+    <string name="service_about">دکمه «نویس» را کنار صفحه نگه می‌دارد و گفته شما را در همان خانه متنی می‌نویسد. این‌ها خوانده می‌شود: در خانه متنی بودن شما، متن و مکان‌نمای همان خانه، رمز بودن آن، و جای صفحه‌کلید. هیچ‌کدام ذخیره یا فرستاده نمی‌شود.</string>
+    <string-array name="show_button">
+        <item>هنگام نوشتن</item>
+        <item>همیشه</item>
+    </string-array>
+    <string-array name="size">
+        <item>کوچک</item>
+        <item>متوسط</item>
+        <item>بزرگ</item>
+    </string-array>
+    <string-array name="silence">
+        <item>۲ ثانیه</item>
+        <item>۴ ثانیه</item>
+        <item>۸ ثانیه</item>
+    </string-array>
+    <string-array name="theme">
+        <item>گوشی</item>
+        <item>روشن</item>
+        <item>تیره</item>
+    </string-array>
+    <string-array name="consent_read">
+        <item>در خانه متنی بودن یا نبودن شما، و جای صفحه‌کلید</item>
+        <item>متن همان خانه و جای مکان‌نما</item>
+        <item>رمز بودن یا نبودن آن خانه</item>
+    </string-array>
+    <string-array name="consent_use">
+        <item>نشان دادن دکمه «نویس» در جای مناسب</item>
+        <item>نوشتن گفته شما در جای درست همان خانه</item>
+        <item>پنهان کردن دکمه و ننوشتن در خانه رمز</item>
+    </string-array>
+    <string-array name="consent_goes">
+        <item>هیچ‌جا. «نویس» آن‌ها را ذخیره نمی‌کند، نمی‌فرستد و به کسی نمی‌دهد. گفته شما هم در خود گوشی به متن تبدیل می‌شود.</item>
+    </string-array>
+</resources>

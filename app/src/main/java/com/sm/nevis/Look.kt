@@ -123,12 +123,12 @@ fun View.appear(on: Boolean, gone: Int = View.INVISIBLE) {
 }
 
 @SuppressLint("ViewConstructor")
-open class Say(c: Context, s: String, size: Float = 15f, weight: Int = 400, tone: Int? = Ink.TEXT, side: Int = Gravity.RIGHT) : TextView(c) {
+open class Say(c: Context, s: String, size: Float = 15f, weight: Int = 400, tone: Int? = Ink.TEXT, side: Int = Ui.side) : TextView(c) {
     init {
         text = s
         setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
         typeface = Typeface.create(Typeface.DEFAULT, weight, false)
-        textDirection = TEXT_DIRECTION_RTL
+        textDirection = Ui.dir
         gravity = side or Gravity.CENTER_VERTICAL
         setLineSpacing(0f, 1.08f)
         if (tone != null) Ink.skin(this) { setTextColor(Ink.now[tone]) }
@@ -251,9 +251,9 @@ class Mark(c: Context, private val n: String, done: Boolean, private val base: I
     private val measure = PathMeasure()
     var done
         get() = f.goal == 1f
-        set(x) { f.to(if (x) 1f else 0f); contentDescription = if (x) "انجام شد" else "مانده" }
+        set(x) { f.to(if (x) 1f else 0f); contentDescription = t(if (x) R.string.done else R.string.left_to_do) }
 
-    init { contentDescription = if (done) "انجام شد" else "مانده"; Ink.skin(this) { invalidate() } }
+    init { contentDescription = t(if (done) R.string.done else R.string.left_to_do); Ink.skin(this) { invalidate() } }
 
     override fun onDraw(c: Canvas) {
         val s = width.toFloat()
@@ -317,7 +317,7 @@ class Logo(c: Context) : View(c) {
     private val up = Glide(this, 0f, 900, 2.2f)
 
     init {
-        contentDescription = "نویس"
+        contentDescription = t(R.string.app_name)
         Ink.skin(this) { shade(); invalidate() }
         press { up.at = 0f; up.to(0f, false); up.to(1f) }
         isFocusable = false

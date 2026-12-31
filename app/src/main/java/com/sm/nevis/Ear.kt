@@ -21,13 +21,14 @@ class Ear(private val ctx: Context) {
     /** Does every native call, so [engine] and the sessions need no lock. */
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "ear") }
     private var engine = 0L
+    private var pack: Pack? = null
 
     /** How loud the voice is now, 0..1; read by the button on every frame. */
     @Volatile var level = 0f
         private set
 
     /** One listening turn; [stop] ends it with its text, [drop] without. */
-    class Turn {
+    class Turn(val lang: String) {
         private val born = SystemClock.elapsedRealtime()
         internal val age get() = SystemClock.elapsedRealtime() - born
         @Volatile internal var stop = false
@@ -45,13 +46,17 @@ class Ear(private val ctx: Context) {
     /** Frees the recognizer (about 45 MB) once any work in flight is done. */
     fun close() = worker.execute { if (engine != 0L) { NativeEar.free(engine); Log.i("Nevis", "model freed") }; engine = 0L }
 
-    private fun open(): Boolean {
-        if (engine != 0L) return true
+    /** The recognizer for [lang]; one that is loaded stays when its pack has the language too. */
+    private fun open(lang: String): Boolean {
+        val p = Models.pack(ctx, lang)
+        if (engine != 0L && pack === p) return true
+        if (engine != 0L) { NativeEar.free(engine); engine = 0L }
         val t = SystemClock.elapsedRealtime()
         try {
             System.loadLibrary("nevisear")
-            engine = NativeEar.load(Models.file(ctx, Models.EAR).path, Models.file(ctx, Models.VAD).path, 2)
-            Log.i("Nevis", "model loaded in ${SystemClock.elapsedRealtime() - t} ms")
+            engine = NativeEar.load(Models.file(ctx, p).path, Models.ears(ctx).path, 2)
+            pack = p
+            Log.i("Nevis", "pack ${p.name} loaded in ${SystemClock.elapsedRealtime() - t} ms")
         } catch (e: Throwable) {
             Log.e("Nevis", "model load failed", e)
         }
@@ -63,7 +68,7 @@ class Ear(private val ctx: Context) {
     /** Listens until [turn] is stopped or the voice is silent for [silence] ms. Blocks; [to] is told on other threads. */
     @SuppressLint("MissingPermission")
     fun listen(turn: Turn, silence: Long, to: Hearer) {
-        worker.execute { open() } // the microphone does not wait for it
+        worker.execute { open(turn.lang) } // the microphone does not wait for it
         val mic = Mic.open() ?: run { to.end(null); return }
         val pcm = ShortArray(FRAME)
         val start = SystemClock.elapsedRealtime()
@@ -111,7 +116,7 @@ class Ear(private val ctx: Context) {
                     waiting = 0
                     worker.execute {
                         try {
-                            hear(live, piece)
+                            hear(live, piece, turn.lang)
                             if (live.text != live.shown && live.text.isNotBlank() && !turn.stop) {
                                 live.shown = live.text
                                 lastWord.set(SystemClock.elapsedRealtime())
@@ -132,26 +137,26 @@ class Ear(private val ctx: Context) {
         val whole = clip?.copyOf(n)
         worker.execute {
             val t = SystemClock.elapsedRealtime()
-            val text = runCatching { finish(live, whole, rest) }.onFailure { Log.e("Nevis", "finish", it) }.getOrNull()
+            val text = runCatching { finish(live, whole, rest, turn.lang) }.onFailure { Log.e("Nevis", "finish", it) }.getOrNull()
             drop(live)
             Log.i("Nevis", "${n / 16} ms of speech, last step ${SystemClock.elapsedRealtime() - t} ms")
             to.end(if (turn.drop) "" else text)
         }
     }
 
-    private fun hear(live: Live, piece: FloatArray) {
+    private fun hear(live: Live, piece: FloatArray, lang: String) {
         if (engine == 0L) return
-        if (live.session == 0L) live.session = NativeEar.start(engine)
+        if (live.session == 0L) live.session = NativeEar.start(engine, lang)
         if (live.session != 0L) NativeEar.push(live.session, piece)?.let { live.text = it }
     }
 
     private fun drop(live: Live) { if (live.session != 0L) NativeEar.drop(live.session); live.session = 0L }
 
     /** A short turn is decoded once more as a whole ([clip]), the faster way for it; a long one ends its live session. */
-    private fun finish(live: Live, clip: FloatArray?, rest: FloatArray): String? {
-        if (!open()) return null
-        if (clip != null) return NativeEar.transcribe(engine, clip).ifBlank { live.text }
-        hear(live, rest)
+    private fun finish(live: Live, clip: FloatArray?, rest: FloatArray, lang: String): String? {
+        if (!open(lang)) return null
+        if (clip != null) return NativeEar.transcribe(engine, clip, lang).ifBlank { live.text }
+        hear(live, rest, lang)
         if (live.session == 0L) return null
         return NativeEar.finish(live.session).also { live.session = 0L }.ifBlank { live.text }
     }
@@ -175,7 +180,7 @@ class Ear(private val ctx: Context) {
         companion object {
             @SuppressLint("MissingPermission")
             fun open(): Mic? {
-                if (BuildConfig.DEBUG) fake?.let { return Mic(null, it) }
+                if (BuildConfig.DEBUG || BuildConfig.PROBE) fake?.let { return Mic(null, it) }
                 val size = max(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE)
                 val r = try {
                     // This source is also the one Android lets an accessibility service use beside the open app.

@@ -18,21 +18,16 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
 import android.transition.ChangeBounds
 import android.transition.Fade
 import android.transition.TransitionManager
 import android.transition.TransitionSet
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.animation.DecelerateInterpolator
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -43,21 +38,25 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var stage: FrameLayout
     private var page: ViewGroup? = null
-    private var home: Boolean? = null
+    /** What the page is now: the question for the language, the steps, or the page after them. */
+    private enum class Kind { ASK, STEPS, HOME }
+    private var kind: Kind? = null
+    private var stepsFor = ""
+    private lateinit var name: Say
     private var steps: Steps? = null
-    private var fresh: Fresh? = null
+    private var prompted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Ink.clear()
         Ink.go(dark(), false)
-        Models.look(this)
+        Ui.look()
         root = column {
             Ink.skin(this) { setBackgroundColor(Ink.now[Ink.PAGE]) }
             put(Narrow(context).apply {
                 addView(row {
                     put(Logo(context), 34, 40)
-                    put(Say(context, "نویس", 21f, 700), left = 10f)
+                    name = put(Say(context, t(R.string.app_name), 21f, 700), left = 10f)
                 }, FrameLayout.LayoutParams(FILL, WRAP))
             }, FILL, top = 10f, bottom = 4f)
             stage = put(FrameLayout(context), FILL, 0, 1f)
@@ -65,7 +64,7 @@ class MainActivity : Activity() {
         setContentView(root)
         edges()
         bars()
-        show()
+        look()
     }
 
     // --- the window ---------------------------------------------------------------------------------------------
@@ -103,18 +102,29 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); theme() }
 
+    /** Another language of the page: everything on it is written anew. */
+    private fun word(which: Int) {
+        Prefs.ui = which
+        val before = Ui.fa
+        Ui.look()
+        if (before == Ui.fa) return
+        name.change(t(R.string.app_name))
+        kind?.let { swap(it) }
+        look()
+    }
+
     // --- what the phone allows now ------------------------------------------------------------------------------
 
     /** Looked at again and again while the page is open, because it changes in other windows. */
     private val watch = object : Runnable {
-        override fun run() { show(); main.postDelayed(this, 400) }
+        override fun run() { look(); main.postDelayed(this, 400) }
     }
     override fun onResume() { super.onResume(); main.post(watch) }
     override fun onPause() { super.onPause(); main.removeCallbacks(watch) }
+    override fun onStop() { super.onStop(); if (consent == null) prompted = false }
     override fun onDestroy() {
         super.onDestroy()
         Models.onChange = null
-        fresh?.quit()
         main.removeCallbacksAndMessages(null)
         if (isFinishing) Ink.clear()
     }
@@ -146,31 +156,46 @@ class MainActivity : Activity() {
 
     private var leaving = false
 
-    /** The steps while something is missing, else the page itself. */
-    private fun show() {
+    /** Asks for the language first; then the steps while something is missing, else the page itself. */
+    private fun look() {
+        if (consent != null || tongues != null || leaving) return
+        val lang = Prefs.lang
         val model = Models.present(this)
         val mic = mic()
-        val on = NevisService.live != null
-        val ready = model && mic && on
+        val on = NevisService.live?.awake == true
         steps?.done(model, mic, on, lock())
-        if (home == ready || leaving) return
-        if (home == false) {
-            // The last check is drawn before the page changes.
-            leaving = true
-            main.postDelayed({ leaving = false; swap(true) }, 750)
-        } else {
-            swap(ready)
+        val to = if (lang.isEmpty()) Kind.ASK else if (model && mic && on) Kind.HOME else Kind.STEPS
+        val same = kind == to && (to != Kind.STEPS || stepsFor == lang)
+        if (!same) {
+            if (kind == Kind.STEPS && to == Kind.HOME) {
+                // The last check is drawn before the page changes.
+                leaving = true
+                main.postDelayed({ leaving = false; swap(to) }, 750)
+                return
+            }
+            swap(to)
             steps?.done(model, mic, on, lock())
+        }
+        // Service is already switched on (for example after an update from versionCode 3), waiting only for consent.
+        if (to == Kind.STEPS && NevisService.live != null && !Prefs.agreed && !prompted) {
+            prompted = true
+            ask { NevisService.live?.wake(); look() }
         }
     }
 
-    private fun swap(toHome: Boolean) {
-        val first = home == null
-        home = toHome
+    private fun swap(to: Kind) {
+        val first = kind == null
+        kind = to
         val old = page
         val list = column { pad(16f, 6f) }
-        steps = if (toHome) null else Steps(list)
-        if (toHome) { Models.onChange = null; root.keepScreenOn = false; home(list) }
+        Models.onChange = null
+        root.keepScreenOn = false
+        steps = null
+        when (to) {
+            Kind.ASK -> question(list)
+            Kind.STEPS -> { stepsFor = Prefs.lang; steps = Steps(list) }
+            Kind.HOME -> home(list)
+        }
         val new = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             addView(Narrow(context).apply { addView(list, FrameLayout.LayoutParams(FILL, WRAP)) }, FrameLayout.LayoutParams(FILL, WRAP))
@@ -184,6 +209,37 @@ class MainActivity : Activity() {
             animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(340).setInterpolator(DecelerateInterpolator(1.8f)).start()
         }
         old?.animate()?.alpha(0f)?.setDuration(160)?.withEndAction { Ink.forget(old); stage.removeView(old) }?.start()
+    }
+
+    private var tongues: Tongues? = null
+    private fun languages() {
+        if (tongues == null) tongues = Tongues(this, stage) { tongues = null; if (kind == Kind.HOME) swap(Kind.HOME); look() }
+    }
+
+    // --- the question at the very first start -------------------------------------------------------------------
+
+    /** The likely languages on top, so that nobody dictates in a language he never saw chosen. */
+    private fun question(list: LinearLayout) = list.run {
+        put(Choice(context, listOf("فارسی", "English"), if (Ui.fa) 0 else 1) { i -> main.postDelayed({ word(if (i == 0) 1 else 2) }, 220) }, 200, 38, top = 6f, bottom = 20f)
+            .let { (it.layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL }
+        put(Say(context, t(R.string.ask_title), 22f, 700), FILL)
+        put(Say(context, t(R.string.ask_about), 14f, tone = Ink.SOFT), FILL, top = 2f, bottom = 14f)
+        Langs.likely(context).forEachIndexed { i, code ->
+            val g = Langs[code]
+            fun go() { Prefs.speak(code); look() }
+            put(card {
+                round(this, 20f, Ink.CARD, if (i == 0) Ink.ACCENT else Ink.LINE)
+                put(row {
+                    put(column {
+                        put(Say(context, g.name, 18f, 700), FILL)
+                        put(Say(context, Tongues.about(g), 13f, tone = Ink.SOFT), FILL)
+                    }, 0, part = 1f, right = 14f)
+                    put(Key(context, t(R.string.choose), i == 0) { go() })
+                }, FILL)
+                press { go() }
+            }, FILL, bottom = 10f)
+        }
+        put(Key(context, t(R.string.all_languages), false) { languages() }, FILL, top = 4f, bottom = 12f)
     }
 
     /** What is added, removed or resized next glides to its place. */
@@ -206,8 +262,8 @@ class MainActivity : Activity() {
 
     // --- the first start ----------------------------------------------------------------------------------------
 
-    private inner class Step(n: String, title: String, about: String, act: String, click: () -> Unit) {
-        val mark = Mark(this@MainActivity, n, false)
+    private inner class Step(number: String, title: String, about: String, act: String, click: () -> Unit) {
+        val mark = Mark(this@MainActivity, Ui.digits(number), false)
         val key = Key(this@MainActivity, act, true, click)
         val more = column {}
         val head = row {
@@ -234,8 +290,8 @@ class MainActivity : Activity() {
     }
 
     /** One step of the guide: large, with its own key, and lit while it is the one to do now. */
-    private inner class Stair(n: String, title: String, about: String, act: String, click: () -> Unit) {
-        private val mark = Mark(this@MainActivity, n, false, Ink.CARD)
+    private inner class Stair(number: String, title: String, about: String, act: String, click: () -> Unit) {
+        private val mark = Mark(this@MainActivity, Ui.digits(number), false, Ink.CARD)
         private val key = Key(this@MainActivity, act, false, click)
         private val back = GradientDrawable().apply { cornerRadius = 16 * dp }
         val view = column {
@@ -270,8 +326,11 @@ class MainActivity : Activity() {
     }
 
     private inner class Steps(list: LinearLayout) {
-        private val model = Step("۱", "مدل فارسی", "${mega(Models.total)} مگابایت، فقط یک بار", "دریافت") {
-            if (Models.state.running) Models.pause() else Models.start(this@MainActivity)
+        private val lang = Prefs.lang
+        private val pack = Models.pack(this@MainActivity, lang)
+        private val wire = Models.wire(this@MainActivity, pack)
+        private val model = Step("1", t(R.string.step_model, if (lang == "fa" && Ui.fa) "فارسی" else Langs[lang].called(Ui.locale)), t(R.string.step_model_about, Ui.mega(wire)), t(R.string.get)) {
+            if (Models.state.running && Models.state.pack === pack) Models.pause() else Models.start(this@MainActivity, pack, lang)
         }
         private val flow = Flow(this@MainActivity)
         private val size = Say(this@MainActivity, "", 13f, tone = Ink.SOFT, side = Gravity.LEFT)
@@ -282,26 +341,30 @@ class MainActivity : Activity() {
         }
         private val fault = Say(this@MainActivity, "", 13f, tone = Ink.WARM)
 
-        private val mic = Step("۲", "میکروفون", "صدا در گوشی می‌ماند", "اجازه") { ask() }
-        private val service = Step("۳", "دسترس‌پذیری", "برای نوشتن در همه برنامه‌ها", "روشن کردن") { services(1) }
+        private val mic = Step("2", t(R.string.step_mic), t(R.string.step_mic_about), t(R.string.allow)) { ask() }
+        private val service = Step("3", t(R.string.step_service), t(R.string.step_service_about), t(R.string.turn_on)) { services(1) }
 
         /** The way through Android's lock. Its words are the ones that the phone shows. */
-        private val one = Stair("۱", "روی «نویس» خاکستری بزنید", "پیامی باز می‌شود، آن را ببندید", "باز کردن فهرست") { services(2) }
-        private val two = Stair("۲", "قفل «حالت محدود» را باز کنید",
-            "سه نقطه بالای صفحه، بعد «اجازه دادن به تنظیمات محدودشده»\nسه نقطه نیست؟ اول قدم ۱", "اطلاعات برنامه") { Prefs.way = 3; info() }
-        private val three = Stair("۳", "«نویس» را روشن کنید", "هنوز خاکستری است؟ اول قدم ۱ و ۲", "روشن کردن") { services(3) }
+        private val one = Stair("1", t(R.string.lock_1), t(R.string.lock_1_about), t(R.string.lock_1_key)) { services(2) }
+        private val two = Stair("2", t(R.string.lock_2), t(R.string.lock_2_about), t(R.string.lock_2_key)) { Prefs.way = 3; info() }
+        private val three = Stair("3", t(R.string.lock_3), t(R.string.lock_3_about), t(R.string.turn_on)) { services(3) }
         private val guide = column {
-            put(Say(context, "اندروید «نویس» را قفل کرده است", 18f, 700), FILL)
-            put(Say(context, "در فهرست نوشته است: با تنظیم «حالت محدود» کنترل می‌شود", 14f, tone = Ink.WARM), FILL, top = 2f)
+            put(Say(context, t(R.string.lock_title), 18f, 700), FILL)
+            put(Say(context, t(R.string.lock_about), 14f, tone = Ink.WARM), FILL, top = 2f)
             for (s in listOf(one, two, three)) put(s.view, FILL, top = 10f)
         }
 
         init {
             for (v in listOf(wait, fault, guide)) v.visibility = View.GONE
+            list.put(row {
+                put(Say(context, t(R.string.speech_language), 14f, 500, side = Gravity.LEFT), 0, part = 1f, left = 14f)
+                put(Key(context, Langs[lang].name, false) { languages() })
+            }, FILL, bottom = 12f)
             model.more.put(wait, FILL)
             model.more.put(fault, FILL, top = 8f)
             service.more.put(guide, FILL)
             for (s in listOf(model, mic, service)) list.put(s.card, FILL, bottom = 12f)
+            Models.look(this@MainActivity, pack)
             Models.onChange = ::load
             load()
         }
@@ -310,7 +373,7 @@ class MainActivity : Activity() {
             model.done = m
             mic.done = r
             service.done = s
-            val locked = !s && lock != Lock.NONE && (lock == Lock.SEEN || Prefs.way > 0)
+            val locked = !s && NevisService.live == null && lock != Lock.NONE && (lock == Lock.SEEN || Prefs.way > 0)
             if (locked != (guide.visibility == View.VISIBLE)) {
                 smooth()
                 guide.visibility = if (locked) View.VISIBLE else View.GONE
@@ -326,30 +389,23 @@ class MainActivity : Activity() {
         }
 
         private fun load() {
-            val s = Models.state
+            Models.look(this@MainActivity, pack)
+            val s = Models.state.takeIf { it.pack === pack } ?: Models.State(false, pack, 0, wire, 0, null)
             val begun = s.done > 0 || s.running
             root.keepScreenOn = s.running
-            model.key.change(if (s.running) "ایست" else if (begun) "ادامه" else "دریافت")
+            model.key.change(t(if (s.running) R.string.stop else if (begun) R.string.go_on else R.string.get))
             model.key.strong = !s.running
             if (begun != (wait.visibility == View.VISIBLE) || (s.failed != null) != (fault.visibility == View.VISIBLE)) smooth()
             wait.visibility = if (begun) View.VISIBLE else View.GONE
             fault.visibility = if (s.failed != null) View.VISIBLE else View.GONE
-            flow.show((s.done.toFloat() / Models.total).coerceIn(0f, 1f), s.running)
-            size.text = "${mega(s.done, 1)} از ${mega(Models.total)} مگابایت"
-            speed.text = if (s.running && s.speed > 0) "${mega(s.speed, 1)} مگابایت در ثانیه" else ""
-            when (s.failed) {
-                Models.Why.SPACE -> fault.text = "حافظه گوشی پر است. ۹۰ مگابایت جا لازم است"
-                Models.Why.DAMAGED -> fault.text = "فایل ناقص رسید و پاک شد. دوباره دریافت کنید"
-                Models.Why.NET -> fault.text = "اتصال برقرار نشد. دریافت از همین‌جا ادامه پیدا می‌کند"
-                null -> {}
-            }
+            flow.show((s.done.toFloat() / s.total.coerceAtLeast(1)).coerceIn(0f, 1f), s.running)
+            size.text = t(R.string.so_far, Ui.mega(s.done, 1), Ui.mega(s.total))
+            speed.text = if (s.running && s.speed > 0) t(R.string.speed, Ui.mega(s.speed, 1)) else ""
+            s.failed?.let { fault.text = Tongues.why(it, pack) }
         }
 
-        fun refused() = mic.key.change("تنظیمات")
+        fun refused() = mic.key.change(t(R.string.settings))
     }
-
-    private fun mega(bytes: Long, places: Int = 0) = String.format(java.util.Locale.ROOT, "%.${places}f", bytes / 1e6)
-        .map { if (it in '0'..'9') '۰' + (it - '0') else '٫' }.joinToString("")
 
     private var asked = 0L
     private var refused = false
@@ -372,39 +428,54 @@ class MainActivity : Activity() {
 
     /** The list of accessibility services, on the row of this app where the phone knows how. */
     private fun services(next: Int) {
+        if (!Prefs.agreed) return ask { services(next) }
+        // Switched on in the phone's settings before the yes: it only waits for it.
+        NevisService.live?.let { it.wake(); return }
         Prefs.way = next
         val me = ComponentName(this, NevisService::class.java).flattenToString()
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(":settings:fragment_args_key", me)
             .putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", me) }))
     }
 
+    private var consent: Consent? = null
+    /** What the service reads and what for. After a no everything stays as it was, and the next try asks again. */
+    private fun ask(then: () -> Unit) {
+        if (consent == null) consent = Consent(this, stage) { yes ->
+            consent = null
+            if (yes) { Prefs.agreed = true; then() }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { (tongues ?: consent)?.leave() ?: @Suppress("DEPRECATION") super.onBackPressed() }
+
     // --- the page after that ------------------------------------------------------------------------------------
 
     private fun home(list: LinearLayout) = list.run {
-        val f = Fresh(this@MainActivity, ::smooth) { (page as? ScrollView)?.smoothScrollTo(0, 0) }
-        fresh = f
-        put(f.card, FILL, bottom = 12f)
-        main.postDelayed({ f.start() }, 900)
-        put(paper(), FILL, 168, bottom = 12f)
+        put(Field(context, t(R.string.paper_hint), true, Langs[Prefs.lang].rtl).apply { text.id = R.id.paper }, FILL, 168, bottom = 12f)
         put(card {
             pad(14f, 8f)
-            pick("نمایش دکمه", listOf("هنگام نوشتن", "همیشه"), if (Prefs.always) 1 else 0) { Prefs.always = it == 1 }
-            pick("اندازه دکمه", listOf("کوچک", "متوسط", "بزرگ"), Prefs.size) { Prefs.size = it }
+            put(row {
+                put(Say(context, t(R.string.speech_language), 14f, 500, side = Gravity.LEFT), 0, part = 1f, right = 8f)
+                put(Key(context, Langs[Prefs.lang].name, false) { languages() })
+            }, FILL, top = 6f, bottom = 6f)
+            pick(R.string.show_button, R.array.show_button, if (Prefs.always) 1 else 0) { Prefs.always = it == 1 }
+            pick(R.string.size, R.array.size, Prefs.size) { Prefs.size = it }
             val waits = listOf(2, 4, 8)
-            pick("پایان با سکوت", listOf("۲ ثانیه", "۴ ثانیه", "۸ ثانیه"), waits.indexOf(Prefs.silence).coerceAtLeast(0)) { Prefs.silence = waits[it] }
-            pick("پوسته", listOf("گوشی", "روشن", "تیره"), Prefs.theme) { Prefs.theme = it; theme() }
+            pick(R.string.silence, R.array.silence, waits.indexOf(Prefs.silence).coerceAtLeast(0)) { Prefs.silence = waits[it] }
+            pick(R.string.theme, R.array.theme, Prefs.theme) { Prefs.theme = it; theme() }
+            pick(R.string.page_language, listOf(Ui.res.getStringArray(R.array.theme)[0], "فارسی", "English"), Prefs.ui) { i -> main.postDelayed({ word(i) }, 220) }
         }, FILL, bottom = 12f)
         put(card {
             pad(14f, 4f)
-            switch("نقطه و ویرگول", Prefs.marks) { Prefs.marks = it }
-            switch("لرزش هنگام شروع و پایان", Prefs.buzz) { Prefs.buzz = it }
-            switch("خبر نسخه تازه", News.open(context).auto) { News.auto = it }
-            f.check(this)
+            switch(t(R.string.marks), Prefs.marks) { Prefs.marks = it }
+            switch(t(R.string.buzz), Prefs.buzz) { Prefs.buzz = it }
         }, FILL, bottom = 16f)
     }
 
-    private fun LinearLayout.pick(name: String, words: List<String>, chosen: Int, onPick: (Int) -> Unit) = put(row {
-        put(Say(context, name, 14f, 500, side = Gravity.LEFT), 0, part = 1f, right = 8f)
+    private fun LinearLayout.pick(name: Int, words: Int, chosen: Int, onPick: (Int) -> Unit) = pick(name, Ui.res.getStringArray(words).toList(), chosen, onPick)
+    private fun LinearLayout.pick(name: Int, words: List<String>, chosen: Int, onPick: (Int) -> Unit) = put(row {
+        put(Say(context, t(name), 14f, 500, side = Gravity.LEFT), 0, part = 1f, right = 8f)
         put(Choice(context, words, chosen, onPick), 218, 38)
     }, FILL, top = 6f, bottom = 6f)
 
@@ -416,50 +487,4 @@ class MainActivity : Activity() {
         role("Switch") { t.on }
         press { t.on = !t.on; onChange(t.on) }
     }, FILL, 50)
-
-    /** A sheet to try the button on: the phone's own text field, with everything it can do. */
-    private fun paper() = FrameLayout(this).apply {
-        val back = GradientDrawable().apply { cornerRadius = 20 * dp }
-        background = back
-        var lit = 0f
-        val clear = Cross(context)
-        val text = EditText(context).apply {
-            id = R.id.paper
-            hint = "اینجا بزنید، بعد دکمه کنار صفحه را بزنید و حرف بزنید"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setLineSpacing(0f, 1.1f)
-            gravity = Gravity.TOP or Gravity.RIGHT
-            textDirection = View.TEXT_DIRECTION_ANY_RTL
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            background = null
-            setPadding(px(16f), px(12f), px(16f), px(44f))
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable) = clear.appear(s.isNotEmpty())
-            })
-        }
-        fun paint() {
-            back.setColor(Ink.now[Ink.CARD])
-            back.setStroke(px(1f + lit), Ink.mix(Ink.now[Ink.LINE], Ink.now[Ink.ACCENT], lit))
-        }
-        text.setOnFocusChangeListener { _, on ->
-            ValueAnimator.ofFloat(lit, if (on) 1f else 0f).apply { duration = 220; addUpdateListener { lit = it.animatedValue as Float; paint() }; start() }
-        }
-        Ink.skin(this) {
-            paint()
-            text.setTextColor(Ink.now[Ink.TEXT])
-            text.setHintTextColor(Ink.now[Ink.SOFT])
-            val a = Ink.now[Ink.ACCENT]
-            text.highlightColor = a and 0xFFFFFF or 0x4D000000
-            for (d in listOf(text.textCursorDrawable, text.textSelectHandle, text.textSelectHandleLeft, text.textSelectHandleRight)) d?.setTint(a)
-        }
-        addView(text, FrameLayout.LayoutParams(FILL, FILL))
-        // The clear key stands on the side that Persian lines end on.
-        clear.visibility = View.INVISIBLE
-        clear.contentDescription = "پاک کردن"
-        clear.role("Button")
-        clear.press { text.text.clear() }
-        addView(clear, FrameLayout.LayoutParams(px(34f), px(34f), Gravity.BOTTOM or Gravity.LEFT).apply { setMargins(px(9f), 0, 0, px(9f)) })
-    }
 }

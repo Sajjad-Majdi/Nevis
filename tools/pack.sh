@@ -9,5 +9,5 @@ export KS="$(prop storePassword)" KEY="$(prop keyPassword)"
 rm -f "$2"
 "$bt/zipalign" -z -p 4 "$1" "$2"
 "$(cygpath "${JAVA_HOME:-/usr}" 2>/dev/null || echo "${JAVA_HOME:-/usr}")/bin/java" -jar "$bt/lib/apksigner.jar" sign --ks "$(cygpath -m "$here" 2>/dev/null || echo "$here")/android/$(prop storeFile)" \
-    --ks-key-alias "$(prop keyAlias)" --ks-pass env:KS --key-pass env:KEY --min-sdk-version 29 --v1-signing-enabled false --v4-signing-enabled false "$2"
+    --ks-key-alias "$(prop keyAlias)" --ks-pass env:KS --key-pass env:KEY --min-sdk-version 29 --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false "$2"
 ls -l "$2"

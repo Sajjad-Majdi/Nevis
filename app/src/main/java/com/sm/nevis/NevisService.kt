@@ -51,23 +51,33 @@ class NevisService : AccessibilityService() {
     private lateinit var pen: Pen
     private lateinit var drop: DropView
     private lateinit var note: Note
+    private lateinit var badge: Badge
     private var up = false
 
     // --- life ---------------------------------------------------------------------------------------------------
 
     override fun onServiceConnected() {
-        if (up) return
+        live = this
+        if (allowed) wake()
+    }
+
+    /** The yes in the app counts, not the switch alone: before it nothing is read and no button is there. */
+    private val allowed get() = Prefs.agreed
+    val awake get() = up
+
+    fun wake() {
+        if (up || !allowed) return
         wm = getSystemService(WindowManager::class.java)
         ear = Ear(this)
         pen = Pen(this)
         drop = DropView(this, { ear.level }, ::settled)
         note = Note(this, wm)
-        drop.contentDescription = "نویس، نوشتن با صدا"
+        badge = Badge(this, wm, ::next).apply { still { still() } }
+        drop.contentDescription = t(R.string.drop_about)
         drop.onFrame = { if (dragging) carry() }
         drop.setOnClickListener { tap() }
         drop.setOnTouchListener(::touch)
         up = true
-        live = this
         size()
         look()
         wm.addView(drop, box)
@@ -80,11 +90,14 @@ class NevisService : AccessibilityService() {
     private val prefs = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "size") { size(); place(true) }
         if (key == "always") changed()
+        if (key == "lang" || key == "langs") mark()
+        if (key == "ui") drop.contentDescription = t(R.string.drop_about)
     }
 
     /** Nobody dictates to a dark screen, and no word is shown over the lock screen. */
     private val dark = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
+            again = false
             if (drop.mode == DropView.Mode.LIVE) { turn?.stop(); drop.mode = DropView.Mode.BUSY }
             note.hide()
             changed()
@@ -105,6 +118,7 @@ class NevisService : AccessibilityService() {
         main.removeCallbacksAndMessages(null)
         runCatching { wm.removeViewImmediate(drop) }
         note.remove()
+        badge.remove()
     }
 
     override fun onInterrupt() {}
@@ -125,6 +139,7 @@ class NevisService : AccessibilityService() {
     private inner class Field : InputMethod(this) {
         override fun onStartInput(e: EditorInfo, restarting: Boolean) {
             super.onStartInput(e, restarting)
+            if (!allowed) return
             if (!restarting) Pen.starts++
             if (BuildConfig.DEBUG) Log.i("Nevis", "start input ${e.packageName} type=${e.inputType} again=$restarting")
             typed = Pen.isText(e)
@@ -134,6 +149,7 @@ class NevisService : AccessibilityService() {
         }
         override fun onFinishInput() {
             super.onFinishInput()
+            if (!allowed) return
             Pen.starts++
             typed = false
             secret = false
@@ -162,10 +178,28 @@ class NevisService : AccessibilityService() {
         if (!up) return@Runnable
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val on = turn != null || !locked && !secret && (Prefs.always || typed || seen)
+        mark(on)
         if (on == drop.wanted) return@Runnable
         if (on) { drop.visibility = View.VISIBLE; keys(); place(false) }
         drop.show(on)
     }
+
+    /** The mark with the language, while the button is there and more than one language is ready. */
+    private fun mark(on: Boolean = drop.wanted) {
+        if (!up) return
+        badge.show(if (on && !dragging && Models.spoken(this).size > 1) Langs[Prefs.lang] else null)
+    }
+
+    /** The next language. In the middle of a turn the words so far are written, and it goes on in the new one. */
+    private fun next() {
+        val l = Models.spoken(this)
+        if (l.size < 2) return mark()
+        Prefs.lang = l[(l.indexOf(Prefs.lang) + 1) % l.size]
+        buzz(HapticFeedbackConstants.CLOCK_TICK)
+        if (drop.mode == DropView.Mode.LIVE) { again = true; turn?.stop(); drop.mode = DropView.Mode.BUSY }
+        else if (turn == null) note.show(Langs[Prefs.lang].let { it.name })
+    }
+    private var again = false
 
     /** A focus that only hops from field to field must not make the button blink. */
     private fun changed() {
@@ -273,6 +307,10 @@ class NevisService : AccessibilityService() {
         box.x = x; box.y = top; box.width = w; box.height = h
         if (drop.isAttachedToWindow) wm.updateViewLayout(drop, box)
         drop.systemGestureExclusionRects = listOf(Rect(0, 0, w, h))
+        val edge = 20 * resources.displayMetrics.density + gap
+        // Over the button; under it where the screen ends.
+        val away = drop.r * 1.35f + 22 * resources.displayMetrics.density
+        badge.move(if (drop.right) area.right - edge else area.left + edge, if (y - away - drop.r > area.top) y - away else y + away)
         note.move(drop.right, y, (if (drop.right) resources.displayMetrics.widthPixels - area.right else area.left) + (drop.fullReach + drop.r * 1.35f).toInt())
     }
 
@@ -296,6 +334,7 @@ class NevisService : AccessibilityService() {
                     slide?.let { slide = null; it.cancel() }
                     dragging = true
                     drop.dragged = true
+                    mark()
                     buzz(HapticFeedbackConstants.CLOCK_TICK)
                 }
                 if (dragging) carry()
@@ -324,6 +363,7 @@ class NevisService : AccessibilityService() {
         Prefs.place(toRight, y / tall)
         dragging = false
         glide(y, 0f)
+        mark()
     }
 
     // --- a turn -------------------------------------------------------------------------------------------------
@@ -348,22 +388,23 @@ class NevisService : AccessibilityService() {
         main.removeCallbacks(sleep)
         main.removeCallbacks(rest)
         note.hide()
-        val t = Ear.Turn()
+        val g = Langs[Prefs.lang]
+        val t = Ear.Turn(g.code)
         turn = t
         drop.mode = DropView.Mode.LIVE
         place(false)
         buzz(HapticFeedbackConstants.LONG_PRESS)
         quiet(true)
-        pen.begin()
+        pen.begin(g.tight)
         val marks = Prefs.marks
         val silence = Prefs.silence * 1000L
         Thread({
             ear.listen(t, silence, object : Ear.Hearer {
                 override fun partial(text: String) {
-                    val clean = Words.clean(text, marks)
+                    val clean = Words.clean(text, marks, g.code == "fa")
                     if (clean.isNotEmpty()) main.post { if (turn === t && !t.drop) pen.live(clean) { wrote(t, it, clean) } }
                 }
-                override fun end(text: String?) { main.post { if (turn === t) over(t, text?.let { Words.clean(it, marks) }) } }
+                override fun end(text: String?) { main.post { if (turn === t) over(t, text?.let { Words.clean(it, marks, g.code == "fa") }) } }
             })
         }, "mic").start()
     }
@@ -373,8 +414,8 @@ class NevisService : AccessibilityService() {
         if (turn !== t) return
         when (r) {
             Pen.Result.WRITTEN -> if (note.live) note.hide()
-            Pen.Result.NO_FIELD -> if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) note.show(text, live = true)
-            Pen.Result.SECRET -> { t.drop(); note.show("در خانه رمز نوشته نمی‌شود") }
+            Pen.Result.NO_FIELD -> if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) note.show(text, live = true, dir = if (Langs[t.lang].rtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR)
+            Pen.Result.SECRET -> { t.drop(); note.show(t(R.string.note_secret)) }
             // The user writes on or has sent the text: the turn ends here, its words are kept in the clipboard.
             Pen.Result.MOVED -> { t.stop(); if (drop.mode == DropView.Mode.LIVE) drop.mode = DropView.Mode.BUSY }
         }
@@ -384,15 +425,15 @@ class NevisService : AccessibilityService() {
         quiet(false)
         if (drop.mode == DropView.Mode.LIVE) drop.mode = DropView.Mode.BUSY
         if (text.isNullOrEmpty()) {
-            if (text == null) { note.show("میکروفون یا مدل در دسترس نیست"); buzz(HapticFeedbackConstants.LONG_PRESS) }
-            else if (!t.drop) note.show("چیزی شنیده نشد")
+            if (text == null) { note.show(t(R.string.note_no_ear)); buzz(HapticFeedbackConstants.LONG_PRESS) }
+            else if (!t.drop) note.show(t(R.string.note_nothing))
             done(DropView.Mode.REST)
             return
         }
         pen.end(text) { r ->
             when (r) {
-                Pen.Result.NO_FIELD, Pen.Result.MOVED -> note.show("متن کپی شد")
-                Pen.Result.SECRET -> note.show("در خانه رمز نوشته نمی‌شود")
+                Pen.Result.NO_FIELD, Pen.Result.MOVED -> note.show(t(R.string.note_copied))
+                Pen.Result.SECRET -> note.show(t(R.string.note_secret))
                 else -> if (note.live) note.hide()
             }
             done(if (r == Pen.Result.SECRET) DropView.Mode.REST else DropView.Mode.DONE)
@@ -404,20 +445,8 @@ class NevisService : AccessibilityService() {
         drop.mode = m
         if (m == DropView.Mode.DONE) { buzz(HapticFeedbackConstants.CLOCK_TICK); main.postDelayed(rest, 900) }
         main.postDelayed(sleep, IDLE)
-        main.removeCallbacks(news)
-        main.postDelayed(news, 3000)
+        if (again) { again = false; begin(); return }
         changed()
-    }
-
-    /** Most people never open the page again: one line beside the button, once for each newer version. */
-    private val news = Runnable {
-        if (up && turn == null) News.open(this).look(false) {
-            val v = News.version.ifEmpty { "?" }
-            if (up && turn == null && News.wanted && Prefs.told != v && drop.visibility == View.VISIBLE) {
-                Prefs.told = v
-                note.show("نسخه تازه «نویس» آمده است، برنامه را باز کنید")
-            }
-        }
     }
 
     /** Music stops while the microphone listens. */

@@ -7,10 +7,10 @@ package com.sm.nevis
 object NativeEar {
     /** 0 when the model could not be loaded (the reason is in logcat). */
     external fun load(model: String, vad: String, threads: Int): Long
-    /** A whole clip. */
-    external fun transcribe(engine: Long, samples: FloatArray): String
+    /** A whole clip in one language of the pack. */
+    external fun transcribe(engine: Long, samples: FloatArray, lang: String): String
     /** A live session; 0 when it could not start. */
-    external fun start(engine: Long): Long
+    external fun start(engine: Long, lang: String): Long
     /** More audio: the text so far, or null when it has not changed. */
     external fun push(session: Long, samples: FloatArray): String?
     /** Ends the session with its final text. */

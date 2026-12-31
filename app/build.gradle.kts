@@ -15,8 +15,7 @@ android {
         applicationId = "com.sm.nevis"
         minSdk = 29
         targetSdk = 36
-        // -Pcode and -Pver make a newer copy, to try the updater on.
-        versionCode = (findProperty("code") as String?)?.toInt() ?: 3
+        versionCode = (findProperty("code") as String?)?.toInt() ?: 4
         versionName = findProperty("ver") as String? ?: "1.0.0"
         buildConfigField("boolean", "PROBE", project.hasProperty("probe").toString())
         ndk { abiFilters += "arm64-v8a" }
@@ -26,11 +25,7 @@ android {
         buildConfigField("String", "RELAY_SECRET", "\"" + secrets.getProperty("RELAY_SECRET", "") + "\"")
     }
 
-    // site: brings its own updates (Sajjad Store). store: for Myket, only tells of them and opens the page there.
-    flavorDimensions += "shop"
-    productFlavors { create("site") { dimension = "shop" }; create("store") { dimension = "shop" } }
-
-    androidResources { localeFilters += listOf("fa") }
+    androidResources { localeFilters += listOf("en", "fa") }
 
     // The release key lives in android/ (gitignored) and is never made again, so every build installs over the last one.
     val keyProps = Properties().apply {

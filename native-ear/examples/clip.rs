@@ -1,5 +1,6 @@
-//! PC check of the engine: `cargo run --release --offline --example clip -- <asset dir> <clip.wav>...`
-//! Prints each 16 kHz mono clip as the whole-clip pass and as a live session (100 ms pieces) heard it.
+//! PC check of the engine: `cargo run --release --offline --example clip -- <pack.tzf> <vad.onnx> <language> <clip.wav>...`
+//! Prints each 16 kHz mono clip as the whole-clip pass and as a live session (100 ms pieces) heard it; WHOLE=1 leaves the
+//! live session out.
 
 use std::time::Instant;
 
@@ -29,16 +30,20 @@ fn wav(path: &str) -> Vec<f32> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (dir, clips) = args.split_first().expect("usage: clip <asset dir> <clip.wav>...");
+    let [pack, vad, lang, clips @ ..] = &args[..] else { panic!("usage: clip <pack.tzf> <vad.onnx> <language> <clip.wav>...") };
     let t = Instant::now();
-    let h = engine::load(&format!("{dir}/fa.tzf"), &format!("{dir}/vad.onnx"), 2).expect("load");
+    let h = engine::load(pack, vad, 2).expect("load");
     println!("load {} ms", t.elapsed().as_millis());
     for c in clips {
         let x = wav(c);
         let t = Instant::now();
-        let whole = engine::transcribe(h, &x).expect("transcribe");
+        let whole = engine::transcribe(h, &x, lang).expect("transcribe");
         let whole_ms = t.elapsed().as_millis();
-        let s = engine::start(h).expect("start");
+        if std::env::var_os("WHOLE").is_some() {
+            println!("{} ({:.1} s)\n  whole {whole_ms} ms: {whole}\n  live  -: -", c.rsplit(['/', '\\']).next().unwrap(), x.len() as f32 / 16000.0);
+            continue;
+        }
+        let s = engine::start(h, lang).expect("start");
         let mut partials = 0;
         for piece in x.chunks(1600) {
             partials += engine::push(s, piece).expect("push").is_some() as u32;
@@ -53,6 +58,6 @@ fn main() {
         );
     }
     // a number that does not exist must be an error, never a crash
-    println!("bad handle: {:?} / {:?}", engine::transcribe(999, &[0.0; 16000]), engine::finish(999));
+    println!("bad handle: {:?} / {:?}", engine::transcribe(999, &[0.0; 16000], lang), engine::finish(999));
     engine::free(h);
 }

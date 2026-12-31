@@ -100,16 +100,16 @@ pub unsafe extern "system" fn Java_com_sm_nevis_NativeEar_load(env: Env, _this: 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_sm_nevis_NativeEar_transcribe(env: Env, _this: Obj, h: i64, samples: Obj) -> Obj {
+pub unsafe extern "system" fn Java_com_sm_nevis_NativeEar_transcribe(env: Env, _this: Obj, h: i64, samples: Obj, lang: Obj) -> Obj {
     hook();
-    let r = unsafe { floats(env, samples) }.and_then(|x| engine::transcribe(h, &x));
+    let r = unsafe { floats(env, samples).and_then(|x| Ok((x, string(env, lang)?))) }.and_then(|(x, l)| engine::transcribe(h, &x, &l));
     unsafe { new_string(env, &or_log("transcribe", r).unwrap_or_default()) }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_sm_nevis_NativeEar_start(_env: Env, _this: Obj, h: i64) -> i64 {
+pub unsafe extern "system" fn Java_com_sm_nevis_NativeEar_start(env: Env, _this: Obj, h: i64, lang: Obj) -> i64 {
     hook();
-    or_log("start", engine::start(h)).unwrap_or(0)
+    or_log("start", unsafe { string(env, lang) }.and_then(|l| engine::start(h, &l))).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]

@@ -1,5 +1,106 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">نویس</string>
-    <string name="service_about">دکمه نویس کنار صفحه می‌ماند و گفته شما را در خانه متنی همان برنامه می‌نویسد. متن خانه فقط برای نوشتن در جای درست خوانده می‌شود. صدا و متن ذخیره نمی‌شود و از گوشی بیرون نمی‌رود.</string>
+    <string name="app_name">Nevis</string>
+    <string name="clear">Clear</string>
+    <string name="back">Back</string>
+    <string name="done">Done</string>
+    <string name="left_to_do">Still to do</string>
+    <string name="drop_about">Nevis, voice typing</string>
+    <string name="ask_title">Which language will you speak?</string>
+    <string name="ask_about">Nevis writes what you say in this language. You can add others later.</string>
+    <string name="all_languages">All languages</string>
+    <string name="choose">Choose</string>
+    <string name="speech_language">Speech language</string>
+    <string name="search">Search languages</string>
+    <string name="none_found">No language found</string>
+    <string name="on_phone">On this phone</string>
+    <string name="mb">%s MB</string>
+    <string name="mb_part">%s MB, not finished</string>
+    <string name="get">Download</string>
+    <string name="get_mb">Get %s MB</string>
+    <string name="use">Use</string>
+    <string name="in_use">In use</string>
+    <string name="delete">Delete</string>
+    <string name="delete_sure">Really delete?</string>
+    <string name="early">" · early, makes more mistakes"</string>
+    <string name="with_english">" · also writes English sentences"</string>
+    <string name="step_model">%s speech model</string>
+    <string name="step_model_about">%s MB, only once</string>
+    <string name="step_mic">Microphone</string>
+    <string name="step_mic_about">Your voice stays on the phone</string>
+    <string name="allow">Allow</string>
+    <string name="step_service">Accessibility</string>
+    <string name="step_service_about">To write into all apps</string>
+    <string name="turn_on">Turn on</string>
+    <string name="stop">Stop</string>
+    <string name="go_on">Continue</string>
+    <string name="settings">Settings</string>
+    <string name="lock_title">Android has locked Nevis</string>
+    <string name="lock_about">The list says: controlled by restricted setting</string>
+    <string name="lock_1">Tap the grey “Nevis”</string>
+    <string name="lock_1_about">A message opens, close it</string>
+    <string name="lock_1_key">Open the list</string>
+    <string name="lock_2">Unlock “restricted settings”</string>
+    <string name="lock_2_about">Three dots at the top, then “Allow restricted settings”\nNo three dots? Do step 1 first</string>
+    <string name="lock_2_key">App info</string>
+    <string name="lock_3">Turn on “Nevis”</string>
+    <string name="lock_3_about">Still grey? Do steps 1 and 2 first</string>
+    <string name="so_far">%1$s of %2$s MB</string>
+    <string name="speed">%s MB per second</string>
+    <string name="fault_space">The phone is full. %s MB of free space are needed</string>
+    <string name="fault_damaged">The file came damaged and was deleted. Download it again</string>
+    <string name="fault_net">No connection. The download goes on from here</string>
+    <string name="paper_hint">Tap here, then tap the button at the edge and speak</string>
+    <string name="show_button">Show button</string>
+    <string name="size">Button size</string>
+    <string name="silence">Stop after silence</string>
+    <string name="theme">Theme</string>
+    <string name="page_language">App language</string>
+    <string name="marks">Punctuation</string>
+    <string name="buzz">Vibrate at start and end</string>
+    <string name="note_secret">Nevis does not write in password fields</string>
+    <string name="note_no_ear">The microphone or the model is not available</string>
+    <string name="note_nothing">Nothing was heard</string>
+    <string name="note_copied">Text copied</string>
+    <string name="consent_title">How Nevis uses accessibility</string>
+    <string name="consent_intro">To write what you say into other apps, Nevis uses Android’s AccessibilityService API.</string>
+    <string name="consent_read">What is read</string>
+    <string name="consent_use">What for</string>
+    <string name="consent_goes">Where this data goes</string>
+    <string name="consent_end">You can turn it off at any time in Android’s settings.</string>
+    <string name="consent_yes">I agree</string>
+    <string name="consent_no">Not now</string>
+    <string name="service_about">Keeps the Nevis button at the edge of the screen and writes what you say into the text field you are in. It reads whether you are in a text field, the text and the cursor of that field, whether it is a password field, and where the keyboard is. Nothing of this is stored or sent.</string>
+    <string-array name="show_button">
+        <item>While typing</item>
+        <item>Always</item>
+    </string-array>
+    <string-array name="size">
+        <item>Small</item>
+        <item>Medium</item>
+        <item>Large</item>
+    </string-array>
+    <string-array name="silence">
+        <item>2 s</item>
+        <item>4 s</item>
+        <item>8 s</item>
+    </string-array>
+    <string-array name="theme">
+        <item>Phone</item>
+        <item>Light</item>
+        <item>Dark</item>
+    </string-array>
+    <string-array name="consent_read">
+        <item>Whether you are in a text field, and where the keyboard is</item>
+        <item>The text of that field and where the cursor is</item>
+        <item>Whether it is a password field</item>
+    </string-array>
+    <string-array name="consent_use">
+        <item>To show the Nevis button in a fitting place</item>
+        <item>To write your words at the right place in that field</item>
+        <item>To hide the button and write nothing in password fields</item>
+    </string-array>
+    <string-array name="consent_goes">
+        <item>Nowhere. Nevis does not store it, send it or share it. Your speech is turned into text on the phone itself.</item>
+    </string-array>
 </resources>

@@ -40,10 +40,23 @@ object Prefs {
         get() = p.getInt("way", 0)
         set(v) = p.edit().putInt("way", v).apply()
 
-    /** The version that the button has already told of. */
-    var told: String
-        get() = p.getString("told", "") ?: ""
-        set(v) = p.edit().putString("told", v).apply()
+    /** The language that is spoken now; empty = never chosen, then the page asks first. */
+    var lang: String
+        get() = p.getString("lang", "") ?: ""
+        set(v) = p.edit().putString("lang", v).apply()
+    /** All languages this person has chosen, in that order; the mark beside the button goes round among the ready ones. */
+    val langs: List<String> get() = (p.getString("langs", "") ?: "").split(' ').filter { it.isNotEmpty() }
+    fun speak(code: String) = p.edit().putString("lang", code).putString("langs", (langs + code).distinct().joinToString(" ")).apply()
+    fun unlearn(codes: List<String>) = p.edit().putString("langs", (langs - codes.toSet()).joinToString(" ")).apply()
+    /** The language of the page: 0 as the phone, 1 Persian, 2 English. */
+    var ui: Int
+        get() = p.getInt("ui", 0)
+        set(v) = p.edit().putInt("ui", v).apply()
+
+    /** He has read what the accessibility service does and said yes. */
+    var agreed: Boolean
+        get() = p.getBoolean("agreed", false)
+        set(v) = p.edit().putBoolean("agreed", v).apply()
 
     /** The button's place: the edge, and its centre as a part of the screen's height. */
     val right: Boolean get() = p.getBoolean("right", true)

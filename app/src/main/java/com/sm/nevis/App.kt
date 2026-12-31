@@ -6,5 +6,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Prefs.open(this)
+        Ui.open(this)
+        Models.adopt(this)
     }
 }
