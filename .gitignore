@@ -8,3 +8,4 @@ android/*.p12
 android/mapping.txt
 secrets/
 app/src/main/jniLibs/
+android/upload.properties
