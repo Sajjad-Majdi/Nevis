@@ -16,7 +16,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = (findProperty("code") as String?)?.toInt() ?: 4
-        versionName = findProperty("ver") as String? ?: "1.0.0"
+        versionName = findProperty("ver") as String? ?: "1.1"
         buildConfigField("boolean", "PROBE", project.hasProperty("probe").toString())
         ndk { abiFilters += "arm64-v8a" }
         // The model comes through a relay; its address and this app's token stay out of git (secrets/api.properties).
