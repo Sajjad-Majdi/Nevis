@@ -44,6 +44,7 @@ class Consent(a: MainActivity, stage: FrameLayout, private val answer: (Boolean)
             }, FILL, top = 5f)
         }, FILL, top = 10f)
         put(Say(context, t(R.string.consent_end), 13f, tone = Ink.SOFT), FILL, top = 10f)
+        policy()
     }
 
     @SuppressLint("ViewConstructor")

@@ -16,6 +16,8 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
+import android.content.Intent
+import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -388,3 +390,11 @@ fun <T : View> LinearLayout.put(v: T, w: Int = WRAP, h: Int = WRAP, part: Float 
 }
 
 fun View.pad(x: Float, y: Float) = setPadding(px(x), px(y), px(x), px(y))
+
+/** The way to the privacy policy: Google Play wants it inside the app too. */
+fun LinearLayout.policy() = put(Say(context, t(R.string.policy), 13f, 500, Ink.ACCENT).apply {
+    gravity = Gravity.CENTER
+    minHeight = px(44f)
+    role("Button")
+    press { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://sajjad-majdi.github.io/nevis/privacy.html#" + if (Ui.fa) "fa" else "en"))) } }
+}, FILL)

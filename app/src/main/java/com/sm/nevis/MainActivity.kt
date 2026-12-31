@@ -474,7 +474,8 @@ class MainActivity : Activity() {
             pad(14f, 4f)
             switch(t(R.string.marks), Prefs.marks) { Prefs.marks = it }
             switch(t(R.string.buzz), Prefs.buzz) { Prefs.buzz = it }
-        }, FILL, bottom = 16f)
+        }, FILL, bottom = 6f)
+        policy()
     }
 
     private fun LinearLayout.pick(name: Int, words: Int, chosen: Int, onPick: (Int) -> Unit) = pick(name, Ui.res.getStringArray(words).toList(), chosen, onPick)

@@ -15,7 +15,7 @@ android {
         applicationId = "com.sm.nevis"
         minSdk = 29
         targetSdk = 36
-        versionCode = (findProperty("code") as String?)?.toInt() ?: 4
+        versionCode = (findProperty("code") as String?)?.toInt() ?: 5
         versionName = findProperty("ver") as String? ?: "1.1"
         buildConfigField("boolean", "PROBE", project.hasProperty("probe").toString())
         ndk { abiFilters += "arm64-v8a" }

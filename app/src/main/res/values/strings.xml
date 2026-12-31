@@ -68,6 +68,7 @@
     <string name="consent_use">What for</string>
     <string name="consent_goes">Where this data goes</string>
     <string name="consent_end">You can turn it off at any time in Android’s settings.</string>
+    <string name="policy">Privacy policy</string>
     <string name="consent_yes">I agree</string>
     <string name="consent_no">Not now</string>
     <string name="service_about">Keeps the Nevis button at the edge of the screen and writes what you say into the text field you are in. It reads whether you are in a text field, the text and the cursor of that field, whether it is a password field, and where the keyboard is. Nothing of this is stored or sent.</string>

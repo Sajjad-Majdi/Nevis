@@ -68,6 +68,7 @@
     <string name="consent_use">برای چه</string>
     <string name="consent_goes">این داده‌ها کجا می‌رود</string>
     <string name="consent_end">هر وقت بخواهید، در تنظیمات اندروید خاموشش کنید.</string>
+    <string name="policy">حریم خصوصی</string>
     <string name="consent_yes">موافقم</string>
     <string name="consent_no">الان نه</string>
     <string name="service_about">دکمه «نویس» را کنار صفحه نگه می‌دارد و گفته شما را در همان خانه متنی می‌نویسد. این‌ها خوانده می‌شود: در خانه متنی بودن شما، متن و مکان‌نمای همان خانه، رمز بودن آن، و جای صفحه‌کلید. هیچ‌کدام ذخیره یا فرستاده نمی‌شود.</string>
