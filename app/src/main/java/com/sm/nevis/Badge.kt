@@ -36,6 +36,8 @@ class Badge(private val c: Context, private val wm: WindowManager, next: () -> U
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
         title = "Nevis language"
         gravity = Gravity.TOP or Gravity.LEFT
+        layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
         windowAnimations = 0
     }
@@ -52,9 +54,11 @@ class Badge(private val c: Context, private val wm: WindowManager, next: () -> U
     }
 
     fun show(g: Tongue?) {
-        if (g != null && text.text.toString() != g.short) {
+        if (g != null) {
             text.contentDescription = g.name
-            if (on) text.animate().scaleX(0.6f).scaleY(0.6f).setDuration(80).withEndAction { text.text = g.short; pop() }.start() else text.text = g.short
+            if (text.text.toString() != g.short) {
+                if (on) text.animate().scaleX(0.6f).scaleY(0.6f).setDuration(80).withEndAction { text.text = g.short; pop() }.start() else text.text = g.short
+            }
         }
         val want = g != null
         if (want == on) return
@@ -68,5 +72,5 @@ class Badge(private val c: Context, private val wm: WindowManager, next: () -> U
     }
     private fun pop() = text.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(OvershootInterpolator(1.8f)).withEndAction(null).start()
 
-    fun remove() { on = false; text.alpha = 0f; if (frame.isAttachedToWindow) runCatching { wm.removeViewImmediate(frame) } }
+    fun remove() { on = false; text.animate().cancel(); text.alpha = 0f; if (frame.isAttachedToWindow) runCatching { wm.removeViewImmediate(frame) } }
 }

@@ -48,7 +48,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Ink.clear()
         Ink.go(dark(), false)
         Ui.look()
         root = column {
@@ -126,7 +125,7 @@ class MainActivity : Activity() {
         super.onDestroy()
         Models.onChange = null
         main.removeCallbacksAndMessages(null)
-        if (isFinishing) Ink.clear()
+        Ink.forget(this)
     }
 
     private fun mic() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -134,6 +133,11 @@ class MainActivity : Activity() {
     /** Android's lock on accessibility for an app that came as a file ("restricted setting", Android 13+). */
     private enum class Lock { NONE, SHUT, SEEN, OPEN }
     private var silent = false
+    private val fromStore by lazy {
+        Build.VERSION.SDK_INT >= 33 && runCatching {
+            packageManager.getInstallSourceInfo(packageName).packageSource == PackageInstaller.PACKAGE_SOURCE_STORE
+        }.getOrDefault(false)
+    }
 
     /**
      * SHUT until he taps the grey row and sees Android's message, SEEN from then on (only now App info has the menu that
@@ -150,7 +154,7 @@ class MainActivity : Activity() {
             AppOpsManager.MODE_ALLOWED -> Lock.OPEN
             AppOpsManager.MODE_IGNORED -> Lock.SEEN
             AppOpsManager.MODE_ERRORED -> Lock.SHUT
-            else -> if (packageManager.getInstallSourceInfo(packageName).packageSource == PackageInstaller.PACKAGE_SOURCE_STORE) Lock.NONE else Lock.SHUT
+            else -> if (fromStore) Lock.NONE else Lock.SHUT
         }
     }
 
@@ -163,18 +167,18 @@ class MainActivity : Activity() {
         val model = Models.present(this)
         val mic = mic()
         val on = NevisService.live?.awake == true
-        steps?.done(model, mic, on, lock())
+        if (steps != null) steps?.done(model, mic, on, lock())
         val to = if (lang.isEmpty()) Kind.ASK else if (model && mic && on) Kind.HOME else Kind.STEPS
         val same = kind == to && (to != Kind.STEPS || stepsFor == lang)
         if (!same) {
             if (kind == Kind.STEPS && to == Kind.HOME) {
                 // The last check is drawn before the page changes.
                 leaving = true
-                main.postDelayed({ leaving = false; swap(to) }, 750)
+                main.postDelayed({ leaving = false; if (consent == null && tongues == null) swap(to) }, 750)
                 return
             }
             swap(to)
-            steps?.done(model, mic, on, lock())
+            if (steps != null) steps?.done(model, mic, on, lock())
         }
         // Service is already switched on (for example after an update from versionCode 3), waiting only for consent.
         if (to == Kind.STEPS && NevisService.live != null && !Prefs.agreed && !prompted) {
@@ -201,7 +205,7 @@ class MainActivity : Activity() {
             addView(Narrow(context).apply { addView(list, FrameLayout.LayoutParams(FILL, WRAP)) }, FrameLayout.LayoutParams(FILL, WRAP))
         }
         page = new
-        stage.addView(new, FrameLayout.LayoutParams(FILL, FILL))
+        stage.addView(new, 0, FrameLayout.LayoutParams(FILL, FILL))
         // The cards come up one after the other, like lines that are written.
         for (i in 0 until list.childCount) list.getChildAt(i).run {
             alpha = 0f
@@ -213,7 +217,7 @@ class MainActivity : Activity() {
 
     private var tongues: Tongues? = null
     private fun languages() {
-        if (tongues == null) tongues = Tongues(this, stage) { tongues = null; if (kind == Kind.HOME) swap(Kind.HOME); look() }
+        if (tongues == null) tongues = Tongues(this, stage) { tongues = null; if (kind == Kind.HOME && Models.present(this)) swap(Kind.HOME); look() }
     }
 
     // --- the question at the very first start -------------------------------------------------------------------
@@ -418,7 +422,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
         // A phone that will not ask again answers at once; a person needs longer.
-        if (!mic() && SystemClock.elapsedRealtime() - asked < 400 && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+        if (results.isNotEmpty() && !mic() && SystemClock.elapsedRealtime() - asked < 400 && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
             refused = true
             steps?.refused()
         }
@@ -481,10 +485,11 @@ class MainActivity : Activity() {
 
     private fun LinearLayout.switch(name: String, on: Boolean, onChange: (Boolean) -> Unit) = put(row {
         val t = Toggle(context, on)
-        put(Say(context, name, 14f, 500, side = Gravity.LEFT), 0, part = 1f)
+        minimumHeight = px(50f)
+        put(Say(context, name, 14f, 500, side = Gravity.LEFT), 0, part = 1f, right = 8f)
         put(t, 46, 27)
         contentDescription = name
         role("Switch") { t.on }
         press { t.on = !t.on; onChange(t.on) }
-    }, FILL, 50)
+    }, FILL, WRAP)
 }

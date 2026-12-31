@@ -1,9 +1,11 @@
 package com.sm.nevis
 
+import android.text.InputType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class WordsTest {
     @Test fun lettersAndDigitsArePersian() {
@@ -22,10 +24,44 @@ class WordsTest {
 
     @Test fun everyLanguageHasItsPack() {
         assertEquals(38 - 1, Langs.packs.size)
-        for (g in Langs.all) assertTrue(g.code, g.code in Langs.pack(g.code).langs)
+        for (g in Langs.all) {
+            assertTrue(g.code, g.code in Langs.pack(g.code).langs)
+            assertTrue(g.code, g.short.isNotEmpty())
+            assertTrue(g.code, g.called(Locale.ENGLISH).isNotBlank())
+            assertTrue(g.code, g.called(Locale("fa")).isNotBlank())
+        }
         for (p in Langs.packs) { assertEquals(64, p.sha.length); for (c in p.langs) assertEquals(c, Langs[c].code) }
         assertEquals("fa", Langs.pack("fa").name)
         assertEquals("en-ru-uk", Langs.pack("en").name)
+    }
+
+    @Test fun searchWorksUnderTurkishLocale() {
+        val before = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("tr", "TR"))
+            val it = Tongue("it", "Italiano", false)
+            assertTrue("italiano" in it.words)
+            assertTrue("italian" in it.words)
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
+    @Test fun passwordInputTypesAreSecret() {
+        assertTrue(Pen.isSecret(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD))
+        assertTrue(Pen.isSecret(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
+        assertTrue(Pen.isSecret(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD))
+        assertTrue(Pen.isSecret(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD))
+        assertFalse(Pen.isSecret(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL))
+        assertFalse(Pen.isSecret(InputType.TYPE_CLASS_NUMBER))
+        assertFalse(Pen.isSecret(InputType.TYPE_NULL))
+    }
+
+    @Test fun surroundingCharsHandleBackwardAndEmptySelection() {
+        assertEquals('a' to 'z', Pen.around("aXYZz", 1, 4))
+        assertEquals('a' to 'z', Pen.around("aXYZz", 4, 1))
+        assertEquals(null to 'a', Pen.around("abc", 0, 0))
+        assertEquals(null to null, Pen.around("abc", -1, -1))
     }
 
     @Test fun spacesOnBothSides() {

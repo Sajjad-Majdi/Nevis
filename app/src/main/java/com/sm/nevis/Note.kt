@@ -35,6 +35,8 @@ class Note(private val c: Context, private val wm: WindowManager) {
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
         title = "Nevis note"
+        layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
         windowAnimations = 0
     }
@@ -82,5 +84,5 @@ class Note(private val c: Context, private val wm: WindowManager) {
         text.animate().alpha(0f).translationX((if (right) 16 else -16) * dp).setDuration(180).withEndAction { if (!on) remove() }.start()
     }
 
-    fun remove() { on = false; if (frame.isAttachedToWindow) runCatching { wm.removeViewImmediate(frame) } }
+    fun remove() { on = false; live = false; main.removeCallbacks(away); text.animate().cancel(); if (frame.isAttachedToWindow) runCatching { wm.removeViewImmediate(frame) } }
 }

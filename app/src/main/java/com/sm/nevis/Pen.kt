@@ -50,19 +50,21 @@ class Pen(private val s: AccessibilityService) {
      * sent the message meanwhile, it goes to the clipboard, so that no word is lost.
      */
     fun end(text: String, then: (Result) -> Unit) {
+        val t = turn
         h.removeCallbacksAndMessages(LIVE)
         h.post {
+            if (t != turn) return@post
             val r = if (text.isEmpty()) Result.WRITTEN else put(text, true)
             if (r == Result.NO_FIELD || r == Result.MOVED) clip(text)
             way = null
-            main.post { then(r) }
+            main.post { if (t == turn) then(r) }
         }
     }
 
     /** Looks for a focused field away from the main thread: a slow app may take its time to answer. */
     fun look(then: (field: Boolean, secret: Boolean) -> Unit) {
         h.removeCallbacksAndMessages(LOOK)
-        h.postAtTime({ val n = runCatching { focused(s) }.getOrNull(); val x = n?.isPassword == true; main.post { then(n != null, x) } }, LOOK, SystemClock.uptimeMillis())
+        h.postAtTime({ val n = runCatching { focused(s) }.getOrNull(); val x = n != null && isSecret(n); main.post { then(n != null, x) } }, LOOK, SystemClock.uptimeMillis())
     }
 
     fun close() { turn++; thread.quitSafely() }
@@ -70,7 +72,7 @@ class Pen(private val s: AccessibilityService) {
     private fun put(text: String, last: Boolean): Result {
         val w = way ?: try { find() } catch (_: Secret) { return Result.SECRET }.also { way = it } ?: return Result.NO_FIELD
         if (BuildConfig.DEBUG) Log.i("Nevis", "${w.javaClass.simpleName} last=$last $text")
-        val ok = try { w.put(text, last) } catch (e: Exception) { Log.w("Nevis", "write", e); false }
+        val ok = try { w.put(text, last) } catch (_: Secret) { return Result.SECRET } catch (e: Exception) { Log.w("Nevis", "write", e); false }
         if (ok) return Result.WRITTEN
         // Not one letter went in: this way does not work here, so the next one down gets the same text.
         if (w.written.isEmpty()) {
@@ -98,7 +100,7 @@ class Pen(private val s: AccessibilityService) {
 
     private fun node(): Way? {
         val n = focused(s) ?: return null
-        if (n.isPassword) throw Secret()
+        if (isSecret(n)) throw Secret()
         return if (n.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)) Whole(n, Paste(n)) else Paste(n)
     }
 
@@ -125,9 +127,9 @@ class Pen(private val s: AccessibilityService) {
                 field = starts
                 untouched = near(c)
                 val st = c.getSurroundingText(1, 1, 0)
-                val around = st?.text ?: ""
-                lead = this@Pen.lead(st?.let { around.getOrNull(it.selectionStart - 1) }, text)
-                after = st?.let { around.getOrNull(it.selectionEnd) }
+                val (prev, nextChar) = if (st != null) around(st.text, st.selectionStart, st.selectionEnd) else null to null
+                lead = this@Pen.lead(prev, text)
+                after = nextChar
             } else if (field != starts || !stands(c)) return false
             val goal = lead + text + if (last) trail(after) else ""
             if (goal == written) return true
@@ -177,6 +179,7 @@ class Pen(private val s: AccessibilityService) {
 
         override fun put(text: String, last: Boolean): Boolean {
             if (!n.refresh() || !n.isFocused) return false
+            if (isSecret(n)) throw Secret()
             val now = text(n).removeSuffix(hint)
             val first = written.isEmpty()
             if (first) {
@@ -219,7 +222,8 @@ class Pen(private val s: AccessibilityService) {
     private inner class Paste(private val n: AccessibilityNodeInfo) : Way() {
         override fun put(text: String, last: Boolean): Boolean {
             if (!last) return true
-            n.refresh()
+            if (!n.refresh() || !n.isFocused) return false
+            if (isSecret(n)) throw Secret()
             val now = text(n)
             val before = n.textSelectionStart.let { if (it > 0) now.getOrNull(it - 1) else null }
             val old = runCatching { board.primaryClip }.getOrNull() // Android gives it only to the app in front
@@ -258,14 +262,24 @@ class Pen(private val s: AccessibilityService) {
         /** Only a wholly empty type means "no text here": Google's Contacts leaves out the class of its name field. */
         fun isText(e: EditorInfo) = e.inputType != InputType.TYPE_NULL
 
-        fun isSecret(e: EditorInfo): Boolean {
-            val v = e.inputType and InputType.TYPE_MASK_VARIATION
-            return when (e.inputType and InputType.TYPE_MASK_CLASS) {
+        /** Characters right before and right after the selection, even when selected backwards. */
+        fun around(text: CharSequence, start: Int, end: Int): Pair<Char?, Char?> {
+            val a = minOf(start, end)
+            val b = maxOf(start, end)
+            return (if (a > 0) text.getOrNull(a - 1) else null) to (if (b >= 0) text.getOrNull(b) else null)
+        }
+
+        fun isSecret(inputType: Int): Boolean {
+            val v = inputType and InputType.TYPE_MASK_VARIATION
+            return when (inputType and InputType.TYPE_MASK_CLASS) {
                 InputType.TYPE_CLASS_TEXT -> v == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
                     v == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD || v == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                 InputType.TYPE_CLASS_NUMBER -> v == InputType.TYPE_NUMBER_VARIATION_PASSWORD
                 else -> false
             }
         }
+
+        fun isSecret(e: EditorInfo): Boolean = isSecret(e.inputType)
+        fun isSecret(n: AccessibilityNodeInfo): Boolean = n.isPassword || isSecret(n.inputType)
     }
 }

@@ -26,7 +26,7 @@ class Tongue(val code: String, val name: String, val early: Boolean) {
     /** Its name in the language of the page. */
     fun called(l: Locale): String = Locale.forLanguageTag(tag).getDisplayName(l)
     /** All that a search may look for. */
-    val words by lazy { "$name ${called(Locale.ENGLISH)} ${called(Locale("fa"))} $code".lowercase().replace('ي', 'ی').replace('ك', 'ک') }
+    val words by lazy { "$name ${called(Locale.ENGLISH)} ${called(Locale("fa"))} $code".lowercase(Locale.ROOT).replace('ي', 'ی').replace('ك', 'ک') }
 }
 
 /**

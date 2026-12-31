@@ -74,6 +74,7 @@ class NevisService : AccessibilityService() {
         note = Note(this, wm)
         badge = Badge(this, wm, ::next).apply { still { still() } }
         drop.contentDescription = t(R.string.drop_about)
+        drop.role("Button")
         drop.onFrame = { if (dragging) carry() }
         drop.setOnClickListener { tap() }
         drop.setOnTouchListener(::touch)
@@ -111,9 +112,11 @@ class NevisService : AccessibilityService() {
         up = false
         Prefs.forget(prefs)
         unregisterReceiver(dark)
+        again = false
         turn?.drop()
+        turn = null
         quiet(false)
-        ear.close()
+        ear.shutdown()
         pen.close()
         main.removeCallbacksAndMessages(null)
         runCatching { wm.removeViewImmediate(drop) }
@@ -125,7 +128,8 @@ class NevisService : AccessibilityService() {
 
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c)
-        if (up) main.post { look(); place(false) }
+        Ui.look()
+        if (up) main.post { if (!up) return@post; drop.contentDescription = t(R.string.drop_about); size(); look(); place(false) }
     }
 
     // --- when the button is there -------------------------------------------------------------------------------
@@ -228,6 +232,7 @@ class NevisService : AccessibilityService() {
     }
     /** The screen without its bars, and the top of the keyboard (0 = closed). */
     private val area = Rect()
+    private var wide = 0
     private var tall = 0
     private var keyboard = 0
     private var y = 0f
@@ -239,12 +244,14 @@ class NevisService : AccessibilityService() {
     private fun look() {
         if (Build.VERSION.SDK_INT >= 30) {
             val m = wm.maximumWindowMetrics
-            val i = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+            val i = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            wide = m.bounds.width()
             tall = m.bounds.height()
-            area.set(i.left, i.top, m.bounds.width() - i.right, tall - i.bottom)
+            area.set(i.left, i.top, wide - i.right, tall - i.bottom)
         } else {
             val d = DisplayMetrics().also { @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(it) }
             val s = DisplayMetrics().also { @Suppress("DEPRECATION") wm.defaultDisplay.getMetrics(it) }
+            wide = d.widthPixels
             tall = d.heightPixels
             // Android 10 puts the navigation bar on the left when the phone lies on its other side.
             @Suppress("DEPRECATION") val left = if (wm.defaultDisplay.rotation == Surface.ROTATION_270) d.widthPixels - s.widthPixels else 0
@@ -311,7 +318,7 @@ class NevisService : AccessibilityService() {
         // Over the button; under it where the screen ends.
         val away = drop.r * 1.35f + 22 * resources.displayMetrics.density
         badge.move(if (drop.right) area.right - edge else area.left + edge, if (y - away - drop.r > area.top) y - away else y + away)
-        note.move(drop.right, y, (if (drop.right) resources.displayMetrics.widthPixels - area.right else area.left) + (drop.fullReach + drop.r * 1.35f).toInt())
+        note.move(drop.right, y, (if (drop.right) wide - area.right else area.left) + (drop.fullReach + drop.r * 1.35f).toInt())
     }
 
     // --- the finger ---------------------------------------------------------------------------------------------
@@ -360,7 +367,7 @@ class NevisService : AccessibilityService() {
             drop.right = toRight
             gap = (if (toRight) area.right - fx else fx - area.left) - drop.reach()
         }
-        Prefs.place(toRight, y / tall)
+        if (tall > 0) Prefs.place(toRight, y / tall)
         dragging = false
         glide(y, 0f)
         mark()
@@ -369,8 +376,8 @@ class NevisService : AccessibilityService() {
     // --- a turn -------------------------------------------------------------------------------------------------
 
     private var turn: Ear.Turn? = null
-    private val sleep = Runnable { ear.close() }
-    private val rest = Runnable { if (turn == null) drop.mode = DropView.Mode.REST }
+    private val sleep = Runnable { if (up) ear.close() }
+    private val rest = Runnable { if (up && turn == null) drop.mode = DropView.Mode.REST }
 
     private fun tap() {
         val t = turn
@@ -411,7 +418,7 @@ class NevisService : AccessibilityService() {
 
     /** What became of a piece of live text. */
     private fun wrote(t: Ear.Turn, r: Pen.Result, text: String) {
-        if (turn !== t) return
+        if (!up || turn !== t) return
         when (r) {
             Pen.Result.WRITTEN -> if (note.live) note.hide()
             Pen.Result.NO_FIELD -> if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) note.show(text, live = true, dir = if (Langs[t.lang].rtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR)
@@ -422,15 +429,17 @@ class NevisService : AccessibilityService() {
     }
 
     private fun over(t: Ear.Turn, text: String?) {
+        if (!up) return
         quiet(false)
         if (drop.mode == DropView.Mode.LIVE) drop.mode = DropView.Mode.BUSY
         if (text.isNullOrEmpty()) {
-            if (text == null) { note.show(t(R.string.note_no_ear)); buzz(HapticFeedbackConstants.LONG_PRESS) }
+            if (text == null) { again = false; note.show(t(R.string.note_no_ear)); buzz(HapticFeedbackConstants.LONG_PRESS) }
             else if (!t.drop) note.show(t(R.string.note_nothing))
             done(DropView.Mode.REST)
             return
         }
         pen.end(text) { r ->
+            if (!up) return@end
             when (r) {
                 Pen.Result.NO_FIELD, Pen.Result.MOVED -> note.show(t(R.string.note_copied))
                 Pen.Result.SECRET -> note.show(t(R.string.note_secret))
@@ -441,6 +450,7 @@ class NevisService : AccessibilityService() {
     }
 
     private fun done(m: DropView.Mode) {
+        if (!up) return
         turn = null
         drop.mode = m
         if (m == DropView.Mode.DONE) { buzz(HapticFeedbackConstants.CLOCK_TICK); main.postDelayed(rest, 900) }
@@ -457,6 +467,11 @@ class NevisService : AccessibilityService() {
     private val focus by lazy {
         AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setOnAudioFocusChangeListener({ c ->
+                if (up && (c == AudioManager.AUDIOFOCUS_LOSS || c == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) && drop.mode == DropView.Mode.LIVE) {
+                    again = false; turn?.stop(); drop.mode = DropView.Mode.BUSY
+                }
+            }, main)
             .build()
     }
 

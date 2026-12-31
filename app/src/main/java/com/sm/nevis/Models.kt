@@ -36,6 +36,7 @@ object Models {
 
     /** Only the size is looked at here; the hash was checked when the file was finished. */
     fun has(c: Context, p: Pack) = has(c, spec(p))
+    fun hasVad(c: Context) = has(c, VAD)
     /** Bytes of a download that was not finished. */
     fun begun(c: Context, p: Pack) = if (has(c, p)) 0L else part(c, spec(p)).length()
     /** The pack for a language: one that is here already, else the one to fetch. */
@@ -101,18 +102,19 @@ object Models {
             } catch (_: InterruptedException) {
             } catch (e: Exception) {
                 Log.w("Nevis", "download: $e")
-                why = if (e is Damaged) Why.DAMAGED else if (dir(c).usableSpace < 5_000_000) Why.SPACE else Why.NET
+                why = when { e is Damaged -> Why.DAMAGED; e is NoSpace || dir(c).usableSpace < 5_000_000 -> Why.SPACE; else -> Why.NET }
             }
             main.post {
                 if (stop !== halt) return@post // another pack has the turn
                 val done = has(c, p) && has(c, VAD)
-                if (done) wanted?.takeIf { it in p.langs }?.let(Prefs::speak)
+                if (done && !halt.get()) wanted?.takeIf { it in p.langs }?.let(Prefs::speak)
                 state = State(false, p, if (done) total else have(c, p), total, 0, why)
                 onChange?.invoke()
             }
         }, "models").apply { start() }
     }
-    private var wanted: String? = null
+    @Volatile private var wanted: String? = null
+    val target: String? get() = wanted
 
     /** Ends the download now, also when the network hangs. */
     fun pause() {
@@ -125,8 +127,10 @@ object Models {
     var near: String? = null
 
     private class Damaged : IOException()
+    private class NoSpace : IOException()
 
     private fun fetch(c: Context, p: Pack, total: Long, halt: AtomicBoolean) {
+        for (s in listOf(spec(p), VAD)) if (!has(c, s) && part(c, s).length() > s.wire) part(c, s).delete()
         var done = have(c, p)
         var lastT = SystemClock.elapsedRealtime()
         var lastB = done
@@ -177,7 +181,7 @@ object Models {
                     if (halt.get()) throw InterruptedException()
                     Log.i("Nevis", "${if (relay) "relay" else "direct"}: $e")
                     // Bytes that came are progress; without any, the other way gets its turn. Two tries each.
-                    if (part.length() > from) tries = 0 else relay = !relay
+                    if (part.length() > from) tries = 0 else if (Relay.base.isNotEmpty()) relay = !relay
                     if (++tries >= 5) throw e
                     Thread.sleep(700)
                 }
@@ -195,6 +199,9 @@ object Models {
             // The gzip carries its own check of what comes out; the size is known from the file list.
             if (tmp.length() != s.size) throw Damaged()
             if (!tmp.renameTo(to)) throw IOException("rename")
+        } catch (e: IOException) {
+            if (e !is Damaged && (tmp.parentFile?.usableSpace ?: Long.MAX_VALUE) < 5_000_000) throw NoSpace()
+            throw e
         } finally { tmp.delete() }
     }
 

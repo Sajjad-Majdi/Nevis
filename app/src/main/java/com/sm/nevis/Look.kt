@@ -47,6 +47,7 @@ object Ink {
     fun skin(v: View, paint: () -> Unit) { skins += v to paint; paint() }
     /** Views that left the page need no paint. */
     fun forget(root: View) { skins.removeAll { (v, _) -> generateSequence(v) { it.parent as? View }.any { it === root } } }
+    fun forget(c: Context) { skins.removeAll { (v, _) -> v.context === c } }
     fun clear() { run?.cancel(); skins.clear() }
 
     fun go(dark: Boolean, soft: Boolean) {
@@ -135,6 +136,8 @@ open class Say(c: Context, s: String, size: Float = 15f, weight: Int = 400, tone
     }
 
     private var next: String? = null
+    /** Sets new words at once, stopping any fade in flight. */
+    fun snap(s: String) { animate().cancel(); alpha = 1f; next = null; if (text.toString() != s) text = s }
     /** New words push the old ones away with a short fade. */
     fun change(s: String) {
         // Asked again and again while a number runs: a fade that is on its way goes on.

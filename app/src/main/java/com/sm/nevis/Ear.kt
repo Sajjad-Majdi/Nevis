@@ -20,8 +20,10 @@ import kotlin.math.min
 class Ear(private val ctx: Context) {
     /** Does every native call, so [engine] and the sessions need no lock. */
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "ear") }
+    private val dead = AtomicBoolean(false)
     private var engine = 0L
     private var pack: Pack? = null
+    private var active: Live? = null
 
     /** How loud the voice is now, 0..1; read by the button on every frame. */
     @Volatile var level = 0f
@@ -44,13 +46,31 @@ class Ear(private val ctx: Context) {
     }
 
     /** Frees the recognizer (about 45 MB) once any work in flight is done. */
-    fun close() = worker.execute { if (engine != 0L) { NativeEar.free(engine); Log.i("Nevis", "model freed") }; engine = 0L }
+    fun close() = post { if (engine != 0L) { NativeEar.free(engine); Log.i("Nevis", "model freed") }; engine = 0L; pack = null }
+
+    /** Stops future work, drops any live session, frees the recognizer, and ends the worker thread. */
+    fun shutdown() {
+        if (!dead.compareAndSet(false, true)) return
+        runCatching {
+            worker.execute {
+                active?.let(::drop)
+                if (engine != 0L) { NativeEar.free(engine); Log.i("Nevis", "model freed") }
+                engine = 0L; pack = null
+            }
+        }
+        worker.shutdown()
+    }
+
+    private fun post(task: () -> Unit) {
+        if (!dead.get()) runCatching { worker.execute(task) }
+    }
 
     /** The recognizer for [lang]; one that is loaded stays when its pack has the language too. */
     private fun open(lang: String): Boolean {
+        if (dead.get()) return false
         val p = Models.pack(ctx, lang)
         if (engine != 0L && pack === p) return true
-        if (engine != 0L) { NativeEar.free(engine); engine = 0L }
+        if (engine != 0L) { NativeEar.free(engine); engine = 0L; pack = null }
         val t = SystemClock.elapsedRealtime()
         try {
             System.loadLibrary("nevisear")
@@ -68,7 +88,8 @@ class Ear(private val ctx: Context) {
     /** Listens until [turn] is stopped or the voice is silent for [silence] ms. Blocks; [to] is told on other threads. */
     @SuppressLint("MissingPermission")
     fun listen(turn: Turn, silence: Long, to: Hearer) {
-        worker.execute { open(turn.lang) } // the microphone does not wait for it
+        if (turn.stop || dead.get()) { to.end(""); return }
+        post { if (!turn.stop) open(turn.lang) } // the microphone does not wait for it
         val mic = Mic.open() ?: run { to.end(null); return }
         val pcm = ShortArray(FRAME)
         val start = SystemClock.elapsedRealtime()
@@ -84,10 +105,10 @@ class Ear(private val ctx: Context) {
         val live = Live()
         val lastWord = java.util.concurrent.atomic.AtomicLong(0)
         try {
-            while (!turn.stop) {
+            while (!turn.stop && !dead.get()) {
                 val got = mic.read(pcm)
                 if (got < 0) { if (n == 0) { to.end(null); return }; break }
-                if (got == 0) continue
+                if (got == 0) { if (SystemClock.elapsedRealtime() - start > LIMIT) break; SystemClock.sleep(10); continue }
                 if (n == 0) Log.i("Nevis", "first sound ${turn.age} ms after the tap")
                 if (waiting + got > wait.size) wait = wait.copyOf(wait.size * 2)
                 var sum = 0.0
@@ -111,16 +132,18 @@ class Ear(private val ctx: Context) {
                 if (quiet > (if (spoke) silence else max(silence, 6000L)) || now - start > LIMIT) break
                 // The next piece goes to the live session once it is free. While the model loads or a slow phone is
                 // busy, the pieces only get longer.
-                if (waiting >= STEP && busy.compareAndSet(false, true)) {
+                if (waiting >= STEP && !dead.get() && busy.compareAndSet(false, true)) {
                     val piece = wait.copyOf(waiting)
                     waiting = 0
-                    worker.execute {
+                    post {
                         try {
-                            hear(live, piece, turn.lang)
-                            if (live.text != live.shown && live.text.isNotBlank() && !turn.stop) {
-                                live.shown = live.text
-                                lastWord.set(SystemClock.elapsedRealtime())
-                                to.partial(live.text)
+                            if (!turn.drop) {
+                                hear(live, piece, turn.lang)
+                                if (live.text != live.shown && live.text.isNotBlank() && !turn.stop) {
+                                    live.shown = live.text
+                                    lastWord.set(SystemClock.elapsedRealtime())
+                                    to.partial(live.text)
+                                }
                             }
                         } finally { busy.set(false) }
                     }
@@ -129,13 +152,14 @@ class Ear(private val ctx: Context) {
         } finally {
             mic.close()
             level = 0f
-            if (turn.drop) worker.execute { drop(live) }
+            if (turn.drop || dead.get()) post { drop(live) }
         }
         if (n == 0) { to.end(""); return }
-        if (turn.drop) { to.end(""); return }
+        if (turn.drop || dead.get()) { post { drop(live) }; to.end(""); return }
         val rest = wait.copyOf(waiting)
         val whole = clip?.copyOf(n)
-        worker.execute {
+        post {
+            if (turn.drop || dead.get()) { drop(live); to.end(""); return@post }
             val t = SystemClock.elapsedRealtime()
             val text = runCatching { finish(live, whole, rest, turn.lang) }.onFailure { Log.e("Nevis", "finish", it) }.getOrNull()
             drop(live)
@@ -145,12 +169,12 @@ class Ear(private val ctx: Context) {
     }
 
     private fun hear(live: Live, piece: FloatArray, lang: String) {
-        if (engine == 0L) return
-        if (live.session == 0L) live.session = NativeEar.start(engine, lang)
+        if (engine == 0L || dead.get()) return
+        if (live.session == 0L) { live.session = NativeEar.start(engine, lang); if (live.session != 0L) active = live }
         if (live.session != 0L) NativeEar.push(live.session, piece)?.let { live.text = it }
     }
 
-    private fun drop(live: Live) { if (live.session != 0L) NativeEar.drop(live.session); live.session = 0L }
+    private fun drop(live: Live) { if (live.session != 0L) NativeEar.drop(live.session); live.session = 0L; if (active === live) active = null }
 
     /** A short turn is decoded once more as a whole ([clip]), the faster way for it; a long one ends its live session. */
     private fun finish(live: Live, clip: FloatArray?, rest: FloatArray, lang: String): String? {
@@ -158,7 +182,7 @@ class Ear(private val ctx: Context) {
         if (clip != null) return NativeEar.transcribe(engine, clip, lang).ifBlank { live.text }
         hear(live, rest, lang)
         if (live.session == 0L) return null
-        return NativeEar.finish(live.session).also { live.session = 0L }.ifBlank { live.text }
+        return NativeEar.finish(live.session).also { live.session = 0L; if (active === live) active = null }.ifBlank { live.text }
     }
 
     /** The phone's microphone, or a recorded clip at the same pace ([fake], only in debug builds). */

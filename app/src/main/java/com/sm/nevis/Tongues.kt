@@ -21,8 +21,8 @@ class Tongues(a: MainActivity, stage: FrameLayout, private val closed: () -> Uni
     private val scroll = ScrollView(a).apply { isVerticalScrollBarEnabled = false; addView(context.column { put(packs, FILL); put(none, FILL, top = 8f); put(list, FILL) }) }
     private val find = Field(a, t(R.string.search), false, Ui.fa) { filter(it) }
     private val heard = Models.onChange
-    private var asked: String? = null
-    private var ran = false
+    private var asked: String? = Models.target.takeIf { Models.state.running || Models.state.failed != null }
+    private var ran = Models.state.running
 
     init {
         rise(a.column {
@@ -57,10 +57,10 @@ class Tongues(a: MainActivity, stage: FrameLayout, private val closed: () -> Uni
         Models.onChange = heard
         a.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
         closed()
-        heard?.invoke()
+        if (Models.onChange === heard) heard?.invoke()
     }
 
-    private fun here() = Langs.packs.filter { Models.has(a, it) }
+    private fun here() = if (Models.hasVad(a)) Langs.packs.filter { Models.has(a, it) } else emptyList()
 
     private fun change() {
         val s = Models.state
@@ -72,7 +72,7 @@ class Tongues(a: MainActivity, stage: FrameLayout, private val closed: () -> Uni
     }
 
     private fun filter(q: String) {
-        val w = q.trim().lowercase().replace('ي', 'ی').replace('ك', 'ک')
+        val w = q.trim().lowercase(java.util.Locale.ROOT).replace('ي', 'ی').replace('ك', 'ک')
         TransitionManager.beginDelayedTransition(scroll, android.transition.Fade().setDuration(140))
         var n = 0
         for (r in rows) { val on = w.isEmpty() || w in r.g.words; r.view.visibility = if (on) View.VISIBLE else View.GONE; if (on) n++ }
@@ -130,9 +130,10 @@ class Tongues(a: MainActivity, stage: FrameLayout, private val closed: () -> Uni
             pack = here.firstOrNull { g.code in it.langs } ?: Langs.pack(g.code)
             ready = pack in here
             val s = Models.state
-            val mine = s.pack === pack && asked != null && asked in pack.langs
+            val focus = asked ?: Models.target
+            val mine = s.pack === pack && (s.running || focus != null && focus in pack.langs)
             val now = ready && Prefs.lang == g.code
-            key.strong = now || mine && s.running && asked == g.code
+            key.strong = now || mine && s.running && focus == g.code
             val word = when {
                 now -> t(R.string.in_use)
                 ready -> t(R.string.use)
@@ -140,13 +141,18 @@ class Tongues(a: MainActivity, stage: FrameLayout, private val closed: () -> Uni
                 mine && s.running -> Ui.digits("${(s.done * 100 / s.total.coerceAtLeast(1)).toInt()}%")
                 else -> t(R.string.get_mb, Ui.mega(Models.wire(a, pack) - Models.begun(a, pack)))
             }
-            if (mine && s.running) key.text = word else key.change(word)
-            sub.change(if (mine && s.failed != null && asked == g.code) why(s.failed, pack) else about)
+            if (mine && s.running) key.snap(word) else key.change(word)
+            sub.change(if (mine && s.failed != null && focus == g.code) why(s.failed, pack) else about)
         }
 
         private fun act() {
             when {
-                ready || only -> { Prefs.speak(g.code); leave() }
+                ready || only -> {
+                    if (only && Models.state.running) {
+                        if (Models.state.pack === pack) Models.start(a, pack, g.code) else Models.pause()
+                    }
+                    Prefs.speak(g.code); leave()
+                }
                 Models.state.running && Models.state.pack === pack -> Models.pause()
                 else -> { asked = g.code; Models.start(a, pack, g.code) }
             }
